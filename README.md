@@ -1,3 +1,5 @@
+![Aurelia: Emote Wheel](banner.png)
+
 # Aurelia
 
 A minimal, fantasy-styled emote wheel for World of Warcraft, with **its own icon for every emote**.
@@ -5,6 +7,8 @@ A minimal, fantasy-styled emote wheel for World of Warcraft, with **its own icon
 Hold a key, flick the mouse toward an emote, let go. No discs, no rings, no clutter: just white
 pictograms floating over the game, a soft light under the one you are about to use, and its name in
 the middle.
+
+![The wheel in game](wheel.png)
 
 ## Features
 
