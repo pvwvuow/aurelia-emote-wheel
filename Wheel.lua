@@ -333,9 +333,13 @@ function View:UpdateCenter()
         local d = self.slots[self.hover].data
         t, s = d.label, d.sub or ""
     else
+        -- nothing under the cursor: the addon's name in the middle, the page under it
         local total = #ns.db.pages
-        t = page.name
-        s = total > 1 and ("Page " .. self.pageIndex .. " / " .. total) or ""
+        t = ns.TITLE
+        s = page.name or ""
+        if total > 1 then
+            s = (s ~= "" and (s .. "  -  ") or "") .. self.pageIndex .. " / " .. total
+        end
     end
     self.title:SetText(t or "")
     self.sub:SetText(s or "")
