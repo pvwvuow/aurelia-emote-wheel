@@ -1,0 +1,14 @@
+<Bindings>
+  <Binding name="AURELIA_WHEEL" header="AURELIA" runOnUp="true">
+    Aurelia_Binding("WHEEL", keystate)
+  </Binding>
+  <Binding name="AURELIA_NEXTPAGE">
+    Aurelia_Binding("NEXTPAGE")
+  </Binding>
+  <Binding name="AURELIA_PREVPAGE">
+    Aurelia_Binding("PREVPAGE")
+  </Binding>
+  <Binding name="AURELIA_SETTINGS">
+    Aurelia_Binding("SETTINGS")
+  </Binding>
+</Bindings>

@@ -1,0 +1,729 @@
+local ADDON, ns = ...
+local UI = ns.UI
+local C = UI.C
+
+local floor, sqrt, sin, cos, rad, deg, min, max = math.floor, math.sqrt, math.sin, math.cos, math.rad, math.deg, math.min, math.max
+local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
+
+local TEX = {
+    circle = ns.MEDIA .. "circle.tga",
+    disc = ns.MEDIA .. "disc.tga",
+    light = ns.MEDIA .. "light.tga",
+    beam = ns.MEDIA .. "beam.tga",
+    sigil = ns.MEDIA .. "sigil.tga",
+}
+
+local function lerp(a, b, t) return a + (b - a) * t end
+
+------------------------------------------------------------------------
+-- WheelView: draws one page. Only floating pictograms: every emote gets a
+-- soft, slightly dark glow that lights up when the cursor is on it, plus a
+-- thin light beam from the center and a small rune in the middle.
+-- Used by the real wheel and by the previews inside the settings window.
+------------------------------------------------------------------------
+local View = {}
+View.__index = View
+
+function ns.NewWheelView(parent, opts)
+    local v = setmetatable({ opts = opts or {}, slots = {}, dots = {}, hover = nil, selected = nil, progress = 1, pageIndex = 1, clock = 0 }, View)
+    local f = CreateFrame("Frame", nil, parent)
+    v.frame = f
+    v.disc = f:CreateTexture(nil, "BACKGROUND")
+    v.disc:SetTexture(TEX.disc)
+    v.disc:SetPoint("CENTER")
+    v.disc:Hide()
+    v.beam = f:CreateTexture(nil, "BORDER")
+    v.beam:SetTexture(TEX.beam)
+    v.beam:Hide()
+    v.sigil = f:CreateTexture(nil, "ARTWORK")
+    v.sigil:SetTexture(TEX.sigil)
+    v.title = UI.Text(f, "", 18, C.text, "CENTER", "OVERLAY")
+    v.title:SetWordWrap(true)
+    v.sub = UI.Text(f, "", 11, C.dim, "CENTER", "OVERLAY")
+    v.sub:SetWordWrap(false)
+    f:SetScript("OnUpdate", function(_, e) v:Animate(e) end)
+    return v
+end
+
+function View:GetPage()
+    local pages = ns.db.pages
+    return pages[self.pageIndex] or pages[1]
+end
+
+function View:EnsureSlot(i)
+    local s = self.slots[i]
+    if s then return s end
+    local v = self
+    s = CreateFrame("Button", nil, self.frame)
+    s.index = i
+    s.t = 0
+    s.light = s:CreateTexture(nil, "BACKGROUND")
+    s.light:SetTexture(TEX.light)
+    s.light:SetPoint("CENTER")
+    -- editor only: gold corner ticks around the slot being edited
+    s.sel = {}
+    for _, p in ipairs({ "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" }) do
+        local h = UI.Solid(s, "ARTWORK", C.accent)
+        h:SetPoint(p)
+        h:SetSize(10, 1)
+        local v2 = UI.Solid(s, "ARTWORK", C.accent)
+        v2:SetPoint(p)
+        v2:SetSize(1, 10)
+        h:Hide()
+        v2:Hide()
+        s.sel[#s.sel + 1] = h
+        s.sel[#s.sel + 1] = v2
+    end
+    s.icon = s:CreateTexture(nil, "OVERLAY")
+    s.icon:SetPoint("CENTER")
+    s.label = UI.Text(self.frame, "", 12, C.text, "LEFT")
+    s.label:Hide()
+    s:EnableMouse(self.opts.preview and true or false)
+    if self.opts.preview then
+        s:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        s:SetScript("OnClick", function(_, btn) if v.onSlotClick then v.onSlotClick(i, btn) end end)
+        s:SetScript("OnEnter", function(self2)
+            v.mouseOver = true
+            v:SetHover(i)
+            if GameTooltip and self2.data then
+                if self2.data.emote then
+                    UI.EmoteTooltip(self2, self2.data.emote)
+                else
+                    GameTooltip:SetOwner(self2, "ANCHOR_RIGHT")
+                    GameTooltip:SetText(self2.data.label, 1, 1, 1)
+                    if self2.data.sub then GameTooltip:AddLine(self2.data.sub, 0.8, 0.8, 0.8) end
+                    GameTooltip:Show()
+                end
+            end
+        end)
+        s:SetScript("OnLeave", function()
+            v.mouseOver = false
+            v:SetHover(nil)
+            if GameTooltip then GameTooltip:Hide() end
+        end)
+    end
+    self.slots[i] = s
+    return s
+end
+
+-- sizes, colors and light for one slot, from its hover amount s.t (0..1)
+function View:ApplySlot(i)
+    local s = self.slots[i]
+    if not s or not s.data then return end
+    local L = ns.db.look
+    local K = L.colors
+    local t = s.t or 0
+    local data = s.data
+    local hs = 1 + (L.hoverScale - 1) * t
+    s:SetSize(L.slotSize, L.slotSize)
+    s.icon:SetSize(L.iconSize * hs, L.iconSize * hs)
+
+    local af = 1
+    if data.kind == "empty" then
+        af = 0.30
+    elseif not data.avail and (L.dimUnavailable or data.missing) then
+        af = 0.28
+    end
+    local ic, ih = K.icon, K.iconHover
+    local ia = lerp(L.idleAlpha, 1, t) * af
+    s.icon:SetVertexColor(lerp(ic[1], ih[1], t), lerp(ic[2], ih[2], t), lerp(ic[3], ih[3], t), lerp(ic[4] or 1, ih[4] or 1, t) * ia)
+
+    local sh, hv = K.shade, K.hover
+    local la = lerp(sh[4], hv[4], t)
+    if data.kind == "empty" then la = la * 0.5 end
+    if af < 1 then la = la * 0.6 end
+    local lsz = L.slotSize * lerp(1.45, L.lightSize, t)
+    s.light:SetSize(lsz, lsz)
+    s.light:SetVertexColor(lerp(sh[1], hv[1], t), lerp(sh[2], hv[2], t), lerp(sh[3], hv[3], t), la)
+
+    local selected = (self.selected == i)
+    for _, tk in ipairs(s.sel) do
+        if selected then tk:Show() else tk:Hide() end
+    end
+end
+
+-- the name next to a slot
+function View:StyleSlot(i)
+    local s = self.slots[i]
+    if not s or not s.data then return end
+    local L = ns.db.look
+    local K = L.colors
+    local hovered = (self.hover == i)
+    self:ApplySlot(i)
+    local mode = L.labels
+    if mode == "always" or (mode == "hover" and hovered) then
+        local lab = s.label
+        lab:SetFont(UI.Font(), L.labelSize, "OUTLINE")
+        lab:SetTextColor(K.text[1], K.text[2], K.text[3], K.text[4] or 1)
+        lab:SetText(s.data.label)
+        lab:ClearAllPoints()
+        local n = self:GetPage().n
+        local a2 = rad(ns.SlotAngle(i, n))
+        local r = L.radius * (0.55 + 0.45 * self.progress) + L.slotSize / 2 + 4
+        local x, y = cos(a2) * r, sin(a2) * r
+        local c = cos(a2)
+        if c > 0.35 then
+            lab:SetPoint("LEFT", self.frame, "CENTER", x, y)
+        elseif c < -0.35 then
+            lab:SetPoint("RIGHT", self.frame, "CENTER", x, y)
+        elseif sin(a2) > 0 then
+            lab:SetPoint("BOTTOM", self.frame, "CENTER", x, y)
+        else
+            lab:SetPoint("TOP", self.frame, "CENTER", x, y)
+        end
+        lab:SetAlpha(self.progress)
+        lab:Show()
+    else
+        s.label:Hide()
+    end
+end
+
+function View:Place(progress)
+    progress = progress or self.progress or 1
+    self.progress = progress
+    local page = self:GetPage()
+    if not page then return end
+    local L = ns.db.look
+    local n = page.n
+    local r = L.radius * (0.55 + 0.45 * progress)
+    for i = 1, n do
+        local s = self.slots[i]
+        if s then
+            local a = rad(ns.SlotAngle(i, n))
+            s:ClearAllPoints()
+            s:SetPoint("CENTER", self.frame, "CENTER", cos(a) * r, sin(a) * r)
+            s:SetAlpha(progress)
+        end
+    end
+    self.disc:SetAlpha(progress)
+    self.title:SetAlpha(progress)
+    self.sub:SetAlpha(progress)
+    self.sigil:SetAlpha(progress)
+    self:UpdateBeam(0)
+end
+
+-- thin light beam from the center toward the highlighted slot (fades in/out)
+function View:UpdateBeam(e)
+    local L = ns.db.look
+    local page = self:GetPage()
+    local beam = self.beam
+    if not page or not L.showPointer or not beam.SetRotation then
+        beam:Hide()
+        return
+    end
+    if self.hover then self.beamIdx = self.hover end
+    local target = self.hover and 1 or 0
+    local a = self.beamA or 0
+    if a ~= target then
+        if L.reduceMotion then
+            a = target
+        elseif target > a then
+            a = min(1, a + e / 0.12)
+        else
+            a = max(0, a - e / 0.16)
+        end
+        self.beamA = a
+    end
+    local idx = self.beamIdx
+    if a <= 0.001 or not idx or idx > page.n then
+        beam:Hide()
+        return
+    end
+    local ang = rad(ns.SlotAngle(idx, page.n))
+    local R = L.radius * (0.55 + 0.45 * self.progress)
+    local r0 = max(12, R * L.deadZone * 0.8)
+    local r1 = R - L.iconSize * 0.62
+    if r1 <= r0 + 10 then
+        beam:Hide()
+        return
+    end
+    local len = r1 - r0
+    local mid = (r0 + r1) / 2
+    beam:SetSize(len, len)
+    beam:ClearAllPoints()
+    beam:SetPoint("CENTER", self.frame, "CENTER", cos(ang) * mid, sin(ang) * mid)
+    beam:SetRotation(ang - rad(90))
+    local hv = L.colors.hover
+    beam:SetVertexColor(hv[1], hv[2], hv[3], min(1, hv[4]) * a * 0.7 * self.progress)
+    beam:Show()
+end
+
+function View:Animate(e)
+    local db = ns.db
+    if not db then return end
+    local L = db.look
+    local page = self.page
+    if not page then return end
+    self.clock = self.clock + e
+    -- demo mode (appearance preview): walk the highlight around by itself
+    if self.opts.demo and not self.mouseOver then
+        self.demoT = (self.demoT or 0) + e
+        if self.demoT > 1.3 then
+            self.demoT = 0
+            self.demoIdx = ((self.demoIdx or 0) % page.n) + 1
+            self:SetHover(self.demoIdx)
+        end
+    end
+    -- hover light / zoom glide
+    local rate = L.reduceMotion and 1 or (e / 0.10)
+    for i = 1, page.n do
+        local s = self.slots[i]
+        if s and s.data and s:IsShown() then
+            local target = (self.hover == i) and 1 or 0
+            local t = s.t or 0
+            if t ~= target then
+                if target > t then t = min(target, t + rate) else t = max(target, t - rate) end
+                s.t = t
+                self:ApplySlot(i)
+            end
+        end
+    end
+    self:UpdateBeam(e)
+    -- the rune breathes very slowly
+    if L.showSigil and not L.reduceMotion then
+        local sg = L.colors.sigil
+        local pulse = 0.78 + 0.22 * sin(self.clock * 1.6)
+        self.sigil:SetVertexColor(sg[1], sg[2], sg[3], (sg[4] or 0.5) * pulse)
+    end
+end
+
+function View:UpdateCenter()
+    local L = ns.db.look
+    local K = L.colors
+    local page = self:GetPage()
+    local f = self.frame
+    local sigilOn = L.showSigil
+    if sigilOn then
+        local ss = max(26, min(54, L.radius * 0.28))
+        self.sigil:SetSize(ss, ss)
+        self.sigil:ClearAllPoints()
+        self.sigil:SetPoint("CENTER", f, "CENTER", 0, L.showCenter and (ss * 0.5 + 12) or 0)
+        local sg = K.sigil
+        self.sigil:SetVertexColor(sg[1], sg[2], sg[3], sg[4] or 0.5)
+        self.sigil:Show()
+    else
+        self.sigil:Hide()
+    end
+    if not L.showCenter or not page then
+        self.title:Hide()
+        self.sub:Hide()
+        return
+    end
+    local w = max(120, 2 * L.radius * L.deadZone + 40)
+    self.title:SetWidth(w)
+    self.sub:SetWidth(w)
+    self.title:SetFont(UI.FantasyFont(), L.labelSize + 5, "")
+    if self.title.SetShadowOffset then
+        self.title:SetShadowOffset(1, -1)
+        self.title:SetShadowColor(0, 0, 0, 0.9)
+    end
+    self.title:SetTextColor(K.text[1], K.text[2], K.text[3], K.text[4] or 1)
+    self.title:ClearAllPoints()
+    self.sub:ClearAllPoints()
+    if sigilOn then
+        self.title:SetPoint("TOP", f, "CENTER", 0, 6)
+    else
+        self.title:SetPoint("BOTTOM", f, "CENTER", 0, 3)
+    end
+    self.sub:SetPoint("TOP", self.title, "BOTTOM", 0, -3)
+    local t, s
+    if self.centerOverride then
+        t, s = self.centerOverride[1], self.centerOverride[2]
+    elseif self.hover and self.slots[self.hover] and self.slots[self.hover].data then
+        local d = self.slots[self.hover].data
+        t, s = d.label, d.sub or ""
+    else
+        local total = #ns.db.pages
+        t = page.name
+        s = total > 1 and ("Page " .. self.pageIndex .. " / " .. total) or ""
+    end
+    self.title:SetText(t or "")
+    self.sub:SetText(s or "")
+    self.title:Show()
+    self.sub:Show()
+end
+
+function View:Refresh()
+    local db = ns.db
+    if not db then return end
+    local L = db.look
+    local K = L.colors
+    local page = self:GetPage()
+    if not page then return end
+    self.page = page
+    local n = page.n
+    local R, ss = L.radius, L.slotSize
+    local extra = (L.labels ~= "never") and 110 or 24
+    local size = 2 * (R + ss * L.lightSize / 2 + extra)
+    self.size = size
+    self.frame:SetSize(size, size)
+    if self.opts.maxSize then self.frame:SetScale(min(1, self.opts.maxSize / size)) end
+
+    if L.showBackdrop then
+        local dsize = 2 * (R + ss * 0.9)
+        self.disc:SetSize(dsize, dsize)
+        self.disc:SetVertexColor(K.backdrop[1], K.backdrop[2], K.backdrop[3], K.backdrop[4])
+        self.disc:Show()
+    else
+        self.disc:Hide()
+    end
+
+    local preview = self.opts.preview
+    for i = 1, ns.MAX_SLOTS do
+        local s = self:EnsureSlot(i)
+        if i <= n then
+            s.data = ns.ResolveSlot(page.slots[i])
+            s.icon:SetTexture(s.data.icon)
+            s.t = (self.hover == i) and 1 or 0
+            if s.data.kind == "empty" and not preview and not L.showEmpty then
+                s:Hide()
+                s.label:Hide()
+            else
+                s:Show()
+                self:StyleSlot(i)
+            end
+        else
+            s.data = nil
+            s:Hide()
+            s.label:Hide()
+        end
+    end
+
+    -- page dots
+    local total = #db.pages
+    local showDots = L.showDots and total > 1
+    for i = 1, max(total, #self.dots) do
+        local d = self.dots[i]
+        if showDots and i <= total then
+            if not d then
+                d = self.frame:CreateTexture(nil, "ARTWORK")
+                d:SetTexture(TEX.circle)
+                d:SetSize(6, 6)
+                self.dots[i] = d
+            end
+            local x = (i - (total + 1) / 2) * 12
+            d:ClearAllPoints()
+            d:SetPoint("CENTER", self.frame, "CENTER", x, -(R + ss * 0.5 + 22))
+            if i == self.pageIndex then
+                d:SetVertexColor(K.hover[1], K.hover[2], K.hover[3], 1)
+            else
+                d:SetVertexColor(K.text[1], K.text[2], K.text[3], 0.25)
+            end
+            d:Show()
+        elseif d then
+            d:Hide()
+        end
+    end
+
+    self:Place(self.progress)
+    self:UpdateCenter()
+end
+
+function View:SetPage(i)
+    self.pageIndex = i
+    self.hover = nil
+    self.beamA = 0
+    self:Refresh()
+end
+
+function View:SetHover(i)
+    if self.hover == i then return end
+    local old = self.hover
+    self.hover = i
+    if old then self:StyleSlot(old) end
+    if i then self:StyleSlot(i) end
+    self:UpdateCenter()
+end
+
+function View:SetSelected(i)
+    local old = self.selected
+    self.selected = i
+    if old then self:StyleSlot(old) end
+    if i then self:StyleSlot(i) end
+end
+
+------------------------------------------------------------------------
+-- the real wheel
+------------------------------------------------------------------------
+local W = {}
+ns.Wheel = W
+W.isOpen = false
+
+function W:Init()
+    if self.frame then return end
+    local f = CreateFrame("Frame", "AureliaWheel", UIParent)
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetToplevel(true)
+    f:EnableMouse(true)
+    f:EnableMouseWheel(true)
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetPoint("CENTER")
+    f:Hide()
+    self.frame = f
+    self.view = ns.NewWheelView(f, {})
+    self.view.frame:SetPoint("CENTER", f, "CENTER")
+    if UISpecialFrames then table.insert(UISpecialFrames, "AureliaWheel") end
+
+    f:SetScript("OnUpdate", function(_, elapsed) W:OnUpdate(elapsed) end)
+    f:SetScript("OnMouseUp", function(_, btn) W:OnClick(btn) end)
+    f:SetScript("OnMouseWheel", function(_, d) W:OnWheel(d) end)
+    f:SetScript("OnDragStart", function(self2) if W.editing then self2:StartMoving() end end)
+    f:SetScript("OnDragStop", function(self2) self2:StopMovingOrSizing() end)
+    f:SetScript("OnHide", function() W:OnHide() end)
+
+    ns.On("PROFILE_CHANGED", function()
+        if W.isOpen then W:Close() end
+    end)
+    ns.On("COMBAT_START", function()
+        if W.isOpen and not ns.db.combat then W:Close() end
+    end)
+    -- an open wheel follows option changes right away (e.g. "Try the real wheel now")
+    local function live()
+        if not W.isOpen or W.editing then return end
+        local db = ns.db
+        if not db.pages[W.pageIndex] then W.pageIndex = 1 end
+        W.frame:SetScale(db.look.scale)
+        W.view.pageIndex = W.pageIndex
+        W.view:Refresh()
+        W.frame:SetSize(W.view.size, W.view.size)
+        W.frame:SetAlpha(db.look.opacity)
+        if db.position.mode ~= "cursor" then W:Position() end
+    end
+    ns.On("LOOK_CHANGED", live)
+    ns.On("PAGES_CHANGED", live)
+end
+ns.On("LOGIN", function() W:Init() end)
+
+function W:OnHide()
+    local was = self.isOpen
+    self.isOpen = false
+    self.opener = nil
+    self.view.hover = nil
+    self.view.centerOverride = nil
+    if self.editing then
+        self.editing = false
+        ns.Fire("WHEEL_EDIT_DONE")
+    end
+    if was then
+        ns.PlaySound("close")
+        ns.Fire("WHEEL_CLOSED")
+    end
+end
+
+function W:Position()
+    local f = self.frame
+    local L = ns.db.look
+    local pos = ns.db.position
+    local s = f:GetScale()
+    f:ClearAllPoints()
+    if self.editing or pos.mode == "fixed" then
+        f:SetPoint("CENTER", UIParent, "CENTER", pos.x / s, pos.y / s)
+    elseif pos.mode == "center" then
+        f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    else
+        local x, y = GetCursorPosition()
+        local es = f:GetEffectiveScale()
+        x, y = x / es, y / es
+        local half = L.radius + L.slotSize * L.hoverScale / 2 + 12
+        local sw = UIParent:GetWidth() / s
+        local sh = UIParent:GetHeight() / s
+        if L.clampScreen then
+            x = ns.Clamp(x, half, max(half, sw - half))
+            y = ns.Clamp(y, half, max(half, sh - half))
+        end
+        f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+    end
+end
+
+function W:Open(mode, startPage, opener)
+    if self.isOpen or not self.frame then return false end
+    local db = ns.db
+    if not db or not db.enabled then return false end
+    if InCombatLockdown() and not db.combat then
+        ns.Print("The wheel is turned off during combat (change it in /aur).")
+        return false
+    end
+    local L = db.look
+    self.mode = mode or "click"
+    self.opener = opener
+    local idx = startPage or (db.rememberPage and db.lastPage) or 1
+    if not db.pages[idx] then idx = 1 end
+    self.pageIndex = idx
+    self.frame:SetScale(L.scale)
+    local v = self.view
+    v.pageIndex = idx
+    v.hover = nil
+    v.progress = (L.anim > 0 and not L.reduceMotion) and 0 or 1
+    v:Refresh()
+    self.frame:SetSize(v.size, v.size)
+    self:Position()
+    self.frame:SetAlpha(L.opacity)
+    self.openedAt = GetTime()
+    self.isOpen = true
+    self.frame:Show()
+    ns.PlaySound("open")
+    ns.Fire("WHEEL_OPENED")
+    return true
+end
+
+function W:Close()
+    if self.frame and self.frame:IsShown() then self.frame:Hide() end
+end
+
+function W:Toggle(mode, opener)
+    if self.isOpen then self:Close() else self:Open(mode, nil, opener) end
+end
+
+function W:SetPage(i)
+    local db = ns.db
+    local n = #db.pages
+    i = ((floor(i) - 1) % n) + 1
+    self.pageIndex = i
+    if db.rememberPage then db.lastPage = i end
+    if self.isOpen then
+        self.view:SetPage(i)
+        ns.PlaySound("page")
+    end
+end
+
+function W:ChangePage(delta)
+    local db = ns.db
+    if not db then return end
+    if self.isOpen then
+        self:SetPage(self.pageIndex + delta)
+    else
+        local cur = db.rememberPage and db.lastPage or 1
+        local n = #db.pages
+        local i = ((cur + delta - 1) % n) + 1
+        db.lastPage = i
+        ns.Print("Wheel page: " .. db.pages[i].name .. " (" .. i .. "/" .. n .. ")")
+    end
+end
+
+function W:Use(idx)
+    local page = ns.db.pages[self.pageIndex]
+    local slot = page and page.slots[idx]
+    local keep, target = ns.ExecuteSlot(slot)
+    if keep and target then
+        if ns.db.pages[target] then self:SetPage(target) end
+        return true
+    end
+    ns.PlaySound("select")
+    return false
+end
+
+function W:OnClick(btn)
+    if not self.isOpen then return end
+    if self.editing then
+        if btn == "RightButton" then self:FinishEdit() end
+        return
+    end
+    if btn == "RightButton" then
+        self:Close()
+        return
+    end
+    if btn ~= "LeftButton" then return end
+    local idx = self.view.hover
+    if not idx then
+        if self.mode == "click" then self:Close() end
+        return
+    end
+    if self:Use(idx) then return end
+    if self.mode == "click" and ns.db.keepOpen then return end
+    self:Close()
+end
+
+-- hold-mode key released
+function W:Release()
+    if not self.isOpen or self.editing or self.mode ~= "hold" then return end
+    local idx = self.view.hover
+    if not idx and (GetTime() - (self.openedAt or 0)) < 0.20 then
+        -- a quick tap: leave the wheel open so it can be used with the mouse
+        self.mode = "click"
+        return
+    end
+    local page = ns.db.pages[self.pageIndex]
+    local slot = idx and page and page.slots[idx]
+    if slot and slot.t == "page" then
+        -- a "jump to page" slot: the key is already up, so stay open and carry on with the mouse
+        self.mode = "click"
+        self:Use(idx)
+        return
+    end
+    self:Close()
+    if idx then self:Use(idx) end
+end
+
+function W:OnWheel(d)
+    if not ns.db.wheelScroll or self.editing then return end
+    local dir = (d > 0) and -1 or 1
+    if ns.db.invertScroll then dir = -dir end
+    self:SetPage(self.pageIndex + dir)
+end
+
+function W:OnUpdate(elapsed)
+    if not self.isOpen then return end
+    local L = ns.db.look
+    local v = self.view
+    if v.progress < 1 then
+        local p = (L.anim > 0 and not L.reduceMotion) and min(1, v.progress + elapsed / L.anim) or 1
+        v.progress = p
+        v:Place(p)
+        if L.labels == "always" then v:Refresh() end
+    end
+    if self.editing then return end
+    local cx, cy = self.frame:GetCenter()
+    if not cx then return end
+    local px, py = GetCursorPosition()
+    local es = self.frame:GetEffectiveScale()
+    px, py = px / es, py / es
+    local dx, dy = px - cx, py - cy
+    local dist = sqrt(dx * dx + dy * dy)
+    local page = ns.db.pages[self.pageIndex]
+    local idx = nil
+    if page and dist > L.deadZone * L.radius then
+        local n = page.n
+        idx = ns.AngleToIndex(deg(atan2(dy, dx)), n)
+        -- only around the cursor: with a wheel in the middle of the screen the mouse is allowed to be far away
+        if ns.db.cancelOutside and ns.db.position.mode == "cursor" and dist > L.radius + L.slotSize * 0.75 + 40 then idx = nil end
+        local slot = page.slots[idx]
+        if idx and (not slot or not slot.t) and not L.showEmpty then idx = nil end
+    end
+    if idx ~= v.hover then
+        v:SetHover(idx)
+        if idx then ns.PlaySound("hover") end
+    end
+end
+
+-- drag the wheel to choose its fixed position
+function W:EditPosition()
+    if not self.frame then return false end
+    if self.isOpen then self.frame:Hide() end
+    self.editing = true
+    self.view.centerOverride = { "Drag to move", "Right-click to finish" }
+    local ok = self:Open("click")
+    if not ok then
+        self.editing = false
+        self.view.centerOverride = nil
+        return false
+    end
+    return true
+end
+
+function W:FinishEdit()
+    if not self.editing then return end
+    local f = self.frame
+    local cx, cy = f:GetCenter()
+    if cx then
+        local s = f:GetScale()
+        ns.db.position.x = floor(cx * s - UIParent:GetWidth() / 2 + 0.5)
+        ns.db.position.y = floor(cy * s - UIParent:GetHeight() / 2 + 0.5)
+        ns.db.position.mode = "fixed"
+    end
+    f:Hide() -- OnHide clears editing and fires WHEEL_EDIT_DONE
+end
+
+ns.On("PROFILE_CHANGED", function()
+    if W.view and W.isOpen then W:Close() end
+end)
