@@ -62,4 +62,4 @@ Found a bug or an emote icon that reads badly? Open an issue and say which game 
 ## Development
 
 - `sh ci/test.sh` runs the static checks and the simulator tests (needs Lua 5.4 and Python 3).
-- The icons are packed in `assets/Media.zip`; see `docs/RELEASING.md` for how a release is made.
+- The icons are packed in `Media.zip`; see `docs/RELEASING.md` for how a release is made.

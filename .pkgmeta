@@ -1,0 +1,15 @@
+package-as: Aurelia
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+ignore:
+  - tests
+  - docs
+  - ci
+  - Media.zip
+  - logo.png
+  - .editorconfig
+  - .gitattributes
+  - .gitignore
