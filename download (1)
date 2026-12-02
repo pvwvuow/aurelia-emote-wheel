@@ -1,7 +1,0 @@
-* text=auto
-*.lua text eol=lf
-*.toc text eol=lf
-*.xml text eol=lf
-*.zip binary
-*.tga binary
-*.png binary
