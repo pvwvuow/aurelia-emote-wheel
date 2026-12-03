@@ -32,7 +32,8 @@ the middle.
 - On first login the wheel is bound to **G** (or **T** if G is taken). Hold it, move toward an emote, let go. Change the key in `/aur` > General.
 - Type **`/aur`** to open the settings. There is also a minimap button (left-click: settings,
   right-click: wheel).
-- With the wheel open: mouse wheel changes the page, right-click or Esc closes it.
+- With the wheel open: mouse wheel changes the page, right-click or Esc closes it. In click mode a click anywhere
+  uses the highlighted emote.
 
 ## Slash commands
 

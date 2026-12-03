@@ -1,7 +1,5 @@
 -- the key: default G, Alt+G moves once, and the wheel closes when the key is up even if the game sends no key-up
 dofile("tests/common.lua")
-KEYS_DOWN = {}
-function IsKeyDown(k) return KEYS_DOWN[k] and true or false end
 local W, db = ns.Wheel, ns.db
 assert(BINDINGS["G"] == "AURELIA_WHEEL", "first login binds G, got " .. tostring(BINDINGS["G"]))
 assert(BINDINGS["ALT-G"] == nil, "no Alt+G on a new install")
@@ -29,9 +27,35 @@ assert(not W.isOpen, "key-up closes")
 -- modifiers: Alt+G is polled as G
 BINDINGS = {}; BSEQ = {}
 SetBinding("ALT-G", "AURELIA_WHEEL")
-local keys = ns.WheelKeys()
-assert(#keys == 1 and keys[1] == "G", "main key of Alt+G")
+local keys, hasWheel = ns.WheelKeys()
+assert(#keys == 1 and keys[1].key == "G" and not hasWheel, "main key of Alt+G")
 BINDINGS = {}; BSEQ = {}
-SetBinding("BUTTON4", "AURELIA_WHEEL")
-assert(#ns.WheelKeys() == 0, "mouse buttons are not polled")
+SetBinding("CTRL--", "AURELIA_WHEEL")
+keys = ns.WheelKeys()
+assert(#keys == 1 and keys[1].key == "-", "the minus key")
+-- a mouse button is watched too: released without a key-up -> the wheel still closes
+BINDINGS = {}; BSEQ = {}
+SetBinding("BUTTON4", "AURELIA_WHEEL"); SetBinding("SHIFT-BUTTON3", "AURELIA_WHEEL")
+keys = ns.WheelKeys()
+assert(#keys == 2 and keys[1].mouse == "Button4" and keys[2].mouse == "MiddleButton", "mouse buttons")
+wait(); CURSOR_HOME()
+MOUSE_DOWN["Button4"] = true
+Aurelia_Binding("WHEEL", "down"); assert(W.isOpen)
+wait(0.3); TICK(W.frame, 0.3); assert(W.isOpen, "open while the button is down")
+MOUSE_DOWN["Button4"] = nil
+wait(0.3); TICK(W.frame, 0.3); assert(not W.isOpen, "closes when the mouse button is up")
+-- the mouse wheel can't be held: down and up arrive in the same instant, the wheel stays as a click wheel
+BINDINGS = {}; BSEQ = {}
+SetBinding("MOUSEWHEELUP", "AURELIA_WHEEL")
+keys, hasWheel = ns.WheelKeys()
+assert(#keys == 0 and hasWheel, "mouse wheel key")
+wait(); CURSOR_HOME()
+Aurelia_Binding("WHEEL", "down"); Aurelia_Binding("WHEEL", "up")
+assert(W.isOpen and W.mode == "click", "mouse-wheel key opens a click wheel")
+W:Close()
+-- a real key next to it still closes on release
+SetBinding("G", "AURELIA_WHEEL")
+wait(); Aurelia_Binding("WHEEL", "down"); wait(0.4); Aurelia_Binding("WHEEL", "up")
+assert(not W.isOpen, "held key still closes")
+ASSERT_NO_ERRORS("t13")
 print("T13 OK")
