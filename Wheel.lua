@@ -503,6 +503,8 @@ function W:OnHide()
     local was = self.isOpen
     self.isOpen = false
     self.opener = nil
+    self.holdKeys = nil
+    self.holdSeen = false
     self.view.hover = nil
     self.view.centerOverride = nil
     if self.editing then
@@ -564,6 +566,8 @@ function W:Open(mode, startPage, opener)
     self:Position()
     self.frame:SetAlpha(L.opacity)
     self.openedAt = GetTime()
+    self.holdKeys = (self.mode == "hold") and ns.WheelKeys() or nil
+    self.holdSeen = false
     self.isOpen = true
     self.frame:Show()
     ns.PlaySound("open")
@@ -638,15 +642,24 @@ function W:OnClick(btn)
     self:Close()
 end
 
--- hold-mode key released
+-- the plain keyboard keys the wheel is bound to ("ALT-G" -> "G"). Used to notice a released key
+-- even when the game does not report the key-up. Mouse buttons and the like are left out.
+function ns.WheelKeys()
+    local out = {}
+    if not GetBindingKey or not IsKeyDown then return out end
+    for _, full in ipairs({ GetBindingKey("AURELIA_WHEEL") }) do
+        local main = type(full) == "string" and full:match("([^%-]+)$") or nil
+        if main and main ~= "" and not main:find("^BUTTON") and not main:find("^MOUSEWHEEL") and not main:find("PAD") then
+            out[#out + 1] = main
+        end
+    end
+    return out
+end
+
+-- hold-mode key released: choose what is under the cursor (if anything) and close
 function W:Release()
     if not self.isOpen or self.editing or self.mode ~= "hold" then return end
     local idx = self.view.hover
-    if not idx and (GetTime() - (self.openedAt or 0)) < 0.20 then
-        -- a quick tap: leave the wheel open so it can be used with the mouse
-        self.mode = "click"
-        return
-    end
     local page = ns.db.pages[self.pageIndex]
     local slot = idx and page and page.slots[idx]
     if slot and slot.t == "page" then
@@ -677,6 +690,20 @@ function W:OnUpdate(elapsed)
         if L.labels == "always" then v:Refresh() end
     end
     if self.editing then return end
+    -- hold mode safety net: once the key has been seen down, "not down any more" means released
+    if self.mode == "hold" and self.holdKeys and #self.holdKeys > 0 then
+        local down = false
+        for _, k in ipairs(self.holdKeys) do
+            local ok, d = pcall(IsKeyDown, k)
+            if ok and d then down = true break end
+        end
+        if down then
+            self.holdSeen = true
+        elseif self.holdSeen and (GetTime() - (self.openedAt or 0)) > 0.1 then
+            self:Release()
+            return
+        end
+    end
     local cx, cy = self.frame:GetCenter()
     if not cx then return end
     local px, py = GetCursorPosition()
