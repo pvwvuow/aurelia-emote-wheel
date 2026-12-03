@@ -184,11 +184,9 @@ function ns.OpenEmotePicker(onPick, title, selectedKey)
         p.close:SetPoint("BOTTOMRIGHT", -16, 14)
         p.hint = UI.Text(p, "Click an emote to use it. Dimmed ones don't exist in this game version.", 11, C.dim)
         p.hint:SetPoint("BOTTOMLEFT", 16, 20)
-        if UISpecialFrames then
-            _G.AureliaPicker = p
-            table.insert(UISpecialFrames, "AureliaPicker")
-        end
+        _G.AureliaPicker = p
         p:Hide()
+        UI.RegisterSpecial("AureliaPicker", 60)
         picker = p
     end
     picker.onPick = onPick

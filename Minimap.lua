@@ -106,6 +106,7 @@ ns.On("LOGIN", function()
         if moved then UI.SaveBindings() end
     end
     if C_Timer and C_Timer.After then C_Timer.After(2, try) else try() end
+    ns.On("COMBAT_END", function() if not ns.global.legacyKeysDone then try() end end)
 end)
 
 -- the wheel's own key: a single key that is easy to hold, taken from this list if it is free
@@ -150,4 +151,8 @@ ns.On("LOGIN", function()
         ns.Print("Pick a key for the wheel in /aur (General tab).")
     end
     if C_Timer and C_Timer.After then C_Timer.After(3, try) else try() end
+    -- logged in during a fight: keys can't be set then, so it happens when the fight is over
+    ns.On("COMBAT_END", function()
+        if not (ns.global.autoBound and ns.global.keyMoved122) then try() end
+    end)
 end)
