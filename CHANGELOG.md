@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.5
+
+- **Your keys work in every keyboard language.** The game names a key after the letter on it, so with a Persian keyboard the key that says G is a Persian letter and a key bound as "G" did nothing (and the other way round). Aurelia now binds each letter and digit key twice, as the English key and as the same key on a Persian keyboard, so the wheel, the page keys and the settings key work whichever language is on. The settings window shows the English key only; press a key on a Persian keyboard while choosing and it is turned into the English one. Unbinding a key removes both.
+- Another language (Russian, Arabic...): put the same key twice, once typed on that keyboard, in "Key 1" and "Key 2".
+- Includes everything from 1.2.4 below (keys survive a restart, right-click anywhere cancels the wheel).
+
 ## 1.2.4
 
 - **Keys survive a restart.** Aurelia now saves your keys in the game's file in both ways the game offers, and keeps its own copy too. If the game forgets a key at the next start, Aurelia gives it back (only when the key is still free, and never one you removed yourself).
