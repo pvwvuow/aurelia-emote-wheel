@@ -35,7 +35,6 @@ function S:Build()
     UI.Corners(f, C.accent, 18, 1)
     f:SetScale(ns.global.settingsScale or 1)
     f:Hide()
-    if UISpecialFrames then tinsert(UISpecialFrames, "AureliaSettings") end
     self.frame = f
     self:RestorePosition()
 
@@ -111,7 +110,13 @@ function S:Build()
         if ns.Wheel and ns.Wheel.opener == "settings" then ns.Wheel:Close() end
     end)
 
-    ns.On("PROFILE_CHANGED", function() S:RefreshAll() end)
+    UI.RegisterSpecial("AureliaSettings", 10)
+
+    -- another profile: nothing that was open (a menu, a question, the emote picker) still fits
+    ns.On("PROFILE_CHANGED", function()
+        UI.CloseAll()
+        S:RefreshAll()
+    end)
     ns.On("LOOK_CHANGED", function() S:RefreshAll() end)
     ns.On("PAGES_CHANGED", function() S:RefreshAll() end)
     ns.On("WHEEL_EDIT_DONE", function()
@@ -274,7 +279,7 @@ S:RegisterTab(1, "general", "General", function(pane)
         { value = "hold", text = "Hold the key, release over a slot to choose" },
         { value = "click", text = "Press the key, then click a slot" },
     }, function() return db().mode end, function(v) db().mode = v end), 46)
-    L:Note("Hold mode: keep the key down, move toward an emote and let go to use it. Let go over the middle to close without choosing. Click mode: right-click or Esc closes the wheel.", 28)
+    L:Note("Hold: keep the key down, move toward an emote and let go to use it; let go over the middle to close without choosing. Click: a click anywhere uses the highlighted emote; a click in the middle, a right-click or Esc closes the wheel.", 28)
 
     local function keyRow(label, action)
         local row = CreateFrame("Frame", nil, scroll.content)
@@ -308,7 +313,8 @@ S:RegisterTab(1, "general", "General", function(pane)
     add(UI.Button(scroll.content, "Open the game's Key Bindings", 220, 24, function() UI.OpenGameKeybinds() end), 24)
     L:Note("Click a box, then press the key (Shift/Ctrl/Alt combinations and extra mouse buttons work). Esc cancels. Not possible during combat.", 28)
     add(UI.Check(scroll.content, "Click mode: keep the wheel open after choosing", function() return db().keepOpen end,
-        function(v) db().keepOpen = v end))
+        function(v) db().keepOpen = v end,
+        "The wheel stays until you close it (right-click, Esc or the key). While it is open the rest of the screen stays usable: only clicks on the wheel itself count."))
     add(UI.Check(scroll.content, "Allow the wheel during combat", function() return db().combat end,
         function(v) db().combat = v end,
         "Emotes themselves work in combat. Custom commands that cast spells are blocked by the game."))
@@ -595,7 +601,7 @@ S:RegisterTab(5, "profiles", "Profiles", function(pane)
         if not ok then UI.Notice("Profiles", msg or "That didn't work.") end
     end
 
-    local newName = UI.Edit(scroll.content, 330, 26)
+    local newName = UI.Edit(scroll.content, 330, 26, false, 48)
     newName:SetPlaceholder("Name for a new profile")
     add(newName, 26)
     local row1 = CreateFrame("Frame", nil, scroll.content)
@@ -623,15 +629,15 @@ S:RegisterTab(5, "profiles", "Profiles", function(pane)
         if AureliaDB.profiles[key] then
             ns.SetProfile(key)
         else
-            local name = ns.CreateProfile(key, true)
-            if name then ns.SetProfile(name) end
+            local name, err = ns.CreateProfile(key, true)
+            if name then ns.SetProfile(name) else report(false, err) end
         end
     end)
     b3:SetPoint("LEFT", 0, 0)
     add(row2, 28)
 
     L:Header("Rename, delete, reset")
-    local renameEdit = UI.Edit(scroll.content, 330, 26)
+    local renameEdit = UI.Edit(scroll.content, 330, 26, false, 48)
     renameEdit:SetPlaceholder("New name for the active profile")
     add(renameEdit, 26)
     local row3 = CreateFrame("Frame", nil, scroll.content)
@@ -807,7 +813,7 @@ SlashCmdList["AURELIA"] = function(msg)
         elseif tonumber(r) and ns.db.pages[math.floor(tonumber(r))] then
             local i = math.floor(tonumber(r))
             ns.db.lastPage = i
-            if ns.Wheel and ns.Wheel.isOpen then ns.Wheel:SetPage(i) end
+            if ns.Wheel and ns.Wheel.isOpen then ns.Wheel:SetPage(i) elseif ns.Wheel then ns.Wheel.startPage = i end
             ns.Print("Wheel page: " .. ns.db.pages[i].name .. " (" .. i .. "/" .. n .. ")")
         else
             ns.Print("Usage: /aur page next | prev | 1-" .. n)
