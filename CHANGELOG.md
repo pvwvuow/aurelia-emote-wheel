@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.4
+
+- **Keys survive a restart.** Aurelia now saves your keys in the game's file in both ways the game offers, and keeps its own copy too. If the game forgets a key at the next start, Aurelia gives it back (only when the key is still free, and never one you removed yourself).
+- **A right-click anywhere cancels the wheel**, in hold mode too (before, only a right-click on the wheel itself worked). A wheel opened with a key on the right mouse button does not close at once. While you move the wheel in the editor, right-click still finishes the move.
+
 ## 1.2.3
 
 A full pass over behavior, the settings window and ease of use.
