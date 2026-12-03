@@ -312,7 +312,6 @@ function View:UpdateCenter()
     local w = max(120, 2 * L.radius * L.deadZone + 40)
     self.title:SetWidth(w)
     self.sub:SetWidth(w)
-    self.title:SetFont(UI.FantasyFont(), L.labelSize + 5, "")
     if self.title.SetShadowOffset then
         self.title:SetShadowOffset(1, -1)
         self.title:SetShadowColor(0, 0, 0, 0.9)
@@ -341,7 +340,11 @@ function View:UpdateCenter()
             s = (s ~= "" and (s .. "  -  ") or "") .. self.pageIndex .. " / " .. total
         end
     end
-    self.title:SetText(t or "")
+    t = t or ""
+    -- the fantasy font only has Latin letters: names in other scripts use the game's normal font
+    local font = t:find("[\128-\255]") and UI.Font() or UI.FantasyFont()
+    self.title:SetFont(font, L.labelSize + 5, "")
+    self.title:SetText(t)
     self.sub:SetText(s or "")
     self.title:Show()
     self.sub:Show()
@@ -467,7 +470,6 @@ function W:Init()
     self.frame = f
     self.view = ns.NewWheelView(f, {})
     self.view.frame:SetPoint("CENTER", f, "CENTER")
-    if UISpecialFrames then table.insert(UISpecialFrames, "AureliaWheel") end
 
     f:SetScript("OnUpdate", function(_, elapsed) W:OnUpdate(elapsed) end)
     f:SetScript("OnMouseUp", function(_, btn) W:OnClick(btn) end)
@@ -475,8 +477,10 @@ function W:Init()
     f:SetScript("OnDragStart", function(self2) if W.editing then self2:StartMoving() end end)
     f:SetScript("OnDragStop", function(self2) self2:StopMovingOrSizing() end)
     f:SetScript("OnHide", function() W:OnHide() end)
+    UI.RegisterSpecial("AureliaWheel", 20)
 
     ns.On("PROFILE_CHANGED", function()
+        W.startPage = nil
         if W.isOpen then W:Close() end
     end)
     ns.On("COMBAT_START", function()
@@ -500,20 +504,45 @@ end
 ns.On("LOGIN", function() W:Init() end)
 
 function W:OnHide()
+    -- hidden together with the whole interface (Alt+Z, a cinematic): really close, so the wheel
+    -- does not come back, dead, when the interface returns
+    if self.frame and self.frame:IsShown() then self.frame:Hide() end
     local was = self.isOpen
     self.isOpen = false
     self.opener = nil
     self.holdKeys = nil
     self.holdSeen = false
+    self.wheelKey = false
+    self.armed = nil
     self.view.hover = nil
     self.view.centerOverride = nil
     if self.editing then
         self.editing = false
         ns.Fire("WHEEL_EDIT_DONE")
     end
+    self:UpdateHitRect()
     if was then
         ns.PlaySound("close")
         ns.Fire("WHEEL_CLOSED")
+    end
+end
+
+-- In click mode a click anywhere on the screen counts (it chooses the highlighted emote, or closes
+-- the wheel), so what is highlighted is always what a click does. Not while the wheel stays open
+-- after choosing, while it is being tried from the settings window, or while it is being moved:
+-- then only clicks on the wheel itself count and the rest of the screen stays usable.
+function W:WantsModal()
+    return (self.isOpen and self.mode == "click" and not self.editing and self.opener ~= "settings"
+        and not ns.db.keepOpen) and true or false
+end
+
+function W:UpdateHitRect()
+    local f = self.frame
+    if not f then return end
+    self.modal = self:WantsModal()
+    if f.SetHitRectInsets then
+        local n = self.modal and -20000 or 0
+        f:SetHitRectInsets(n, n, n, n)
     end
 end
 
@@ -545,7 +574,11 @@ end
 function W:Open(mode, startPage, opener)
     if self.isOpen or not self.frame then return false end
     local db = ns.db
-    if not db or not db.enabled then return false end
+    if not db then return false end
+    if not db.enabled then
+        ns.Print("Aurelia is turned off. Turn it on in /aur (General).")
+        return false
+    end
     if InCombatLockdown() and not db.combat then
         ns.Print("The wheel is turned off during combat (change it in /aur).")
         return false
@@ -553,7 +586,8 @@ function W:Open(mode, startPage, opener)
     local L = db.look
     self.mode = mode or "click"
     self.opener = opener
-    local idx = startPage or (db.rememberPage and db.lastPage) or 1
+    local idx = startPage or self.startPage or (db.rememberPage and db.lastPage) or 1
+    self.startPage = nil
     if not db.pages[idx] then idx = 1 end
     self.pageIndex = idx
     self.frame:SetScale(L.scale)
@@ -566,9 +600,12 @@ function W:Open(mode, startPage, opener)
     self:Position()
     self.frame:SetAlpha(L.opacity)
     self.openedAt = GetTime()
-    self.holdKeys = (self.mode == "hold") and ns.WheelKeys() or nil
+    self.holdKeys, self.wheelKey = nil, false
+    if self.mode == "hold" then self.holdKeys, self.wheelKey = ns.WheelKeys() end
     self.holdSeen = false
+    self.armed = nil
     self.isOpen = true
+    self:UpdateHitRect()
     self.frame:Show()
     ns.PlaySound("open")
     ns.Fire("WHEEL_OPENED")
@@ -601,10 +638,13 @@ function W:ChangePage(delta)
     if self.isOpen then
         self:SetPage(self.pageIndex + delta)
     else
-        local cur = db.rememberPage and db.lastPage or 1
+        -- closed wheel: the page is kept for the next time it opens
+        local cur = self.startPage or (db.rememberPage and db.lastPage) or 1
         local n = #db.pages
+        if cur > n then cur = 1 end
         local i = ((cur + delta - 1) % n) + 1
         db.lastPage = i
+        self.startPage = i
         ns.Print("Wheel page: " .. db.pages[i].name .. " (" .. i .. "/" .. n .. ")")
     end
 end
@@ -642,23 +682,50 @@ function W:OnClick(btn)
     self:Close()
 end
 
--- the plain keyboard keys the wheel is bound to ("ALT-G" -> "G"). Used to notice a released key
--- even when the game does not report the key-up. Mouse buttons and the like are left out.
+-- What the wheel key is made of, so a released key is noticed even when the game does not report
+-- the key-up: a list of { key = "G" } / { mouse = "Button4" }, and whether one of the keys is the
+-- mouse wheel (which cannot be held at all).
+local MOUSE_NAMES = { BUTTON3 = "MiddleButton" }
 function ns.WheelKeys()
-    local out = {}
-    if not GetBindingKey or not IsKeyDown then return out end
+    local out, hasWheel = {}, false
+    if not GetBindingKey then return out, hasWheel end
     for _, full in ipairs({ GetBindingKey("AURELIA_WHEEL") }) do
-        local main = type(full) == "string" and full:match("([^%-]+)$") or nil
-        if main and main ~= "" and not main:find("^BUTTON") and not main:find("^MOUSEWHEEL") and not main:find("PAD") then
-            out[#out + 1] = main
+        if type(full) == "string" and full ~= "" then
+            local main = full:match("([^%-]+)$") or "-" -- "ALT-G" -> "G"; the minus key itself ends in "-"
+            if main:find("^MOUSEWHEEL") then
+                hasWheel = true
+            elseif main:find("^BUTTON%d+$") then
+                out[#out + 1] = { mouse = MOUSE_NAMES[main] or ("Button" .. main:match("%d+")) }
+            elseif not main:find("PAD") then
+                out[#out + 1] = { key = main }
+            end
         end
     end
-    return out
+    return out, hasWheel
+end
+
+local function keyIsDown(k)
+    local ok, down
+    if k.mouse then
+        if not IsMouseButtonDown then return false end
+        ok, down = pcall(IsMouseButtonDown, k.mouse)
+    else
+        if not IsKeyDown then return false end
+        ok, down = pcall(IsKeyDown, k.key)
+    end
+    return (ok and down) and true or false
 end
 
 -- hold-mode key released: choose what is under the cursor (if anything) and close
 function W:Release()
     if not self.isOpen or self.editing or self.mode ~= "hold" then return end
+    if self.wheelKey and GetTime() == self.openedAt then
+        -- opened with the mouse wheel: it "lets go" in the same instant and can't be held,
+        -- so the wheel carries on as a click wheel
+        self.mode = "click"
+        self:UpdateHitRect()
+        return
+    end
     local idx = self.view.hover
     local page = ns.db.pages[self.pageIndex]
     local slot = idx and page and page.slots[idx]
@@ -666,6 +733,7 @@ function W:Release()
         -- a "jump to page" slot: the key is already up, so stay open and carry on with the mouse
         self.mode = "click"
         self:Use(idx)
+        self:UpdateHitRect()
         return
     end
     self:Close()
@@ -694,8 +762,7 @@ function W:OnUpdate(elapsed)
     if self.mode == "hold" and self.holdKeys and #self.holdKeys > 0 then
         local down = false
         for _, k in ipairs(self.holdKeys) do
-            local ok, d = pcall(IsKeyDown, k)
-            if ok and d then down = true break end
+            if keyIsDown(k) then down = true break end
         end
         if down then
             self.holdSeen = true
@@ -711,11 +778,24 @@ function W:OnUpdate(elapsed)
     px, py = px / es, py / es
     local dx, dy = px - cx, py - cy
     local dist = sqrt(dx * dx + dy * dy)
+    if self.modal ~= self:WantsModal() then self:UpdateHitRect() end
+    -- A wheel that opens with the cursor already away from its middle (pushed in from a screen edge,
+    -- or shown in the middle of the screen / at a fixed spot) waits for the mouse to move a little
+    -- before it highlights anything, so a quick tap never fires an emote nobody pointed at.
+    if self.armed == nil then
+        self.armed = dist <= max(L.deadZone * L.radius, 2)
+        self.armX, self.armY = px, py
+    elseif not self.armed then
+        local mx, my = px - self.armX, py - self.armY
+        if mx * mx + my * my > 16 then self.armed = true end
+    end
     local page = ns.db.pages[self.pageIndex]
     local idx = nil
-    if page and dist > L.deadZone * L.radius then
+    if page and self.armed and dist > L.deadZone * L.radius then
         local n = page.n
         idx = ns.AngleToIndex(deg(atan2(dy, dx)), n)
+        -- when only clicks on the wheel itself count, only highlight what such a click can reach
+        if self.mode == "click" and not self.modal and dist > (v.size or 0) / 2 then idx = nil end
         -- only around the cursor: with a wheel in the middle of the screen the mouse is allowed to be far away
         if ns.db.cancelOutside and ns.db.position.mode == "cursor" and dist > L.radius + L.slotSize * 0.75 + 40 then idx = nil end
         local slot = page.slots[idx]
