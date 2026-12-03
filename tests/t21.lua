@@ -1,4 +1,4 @@
--- keys work with every keyboard language: each English key has a Persian twin
+-- keys on another keyboard language: the same key is asked for once more and bound under the name the game gives it
 dofile("tests/mock.lua")
 SETUP_EMOTES({})
 ns = LOAD_ADDON(".")
@@ -8,95 +8,111 @@ RUN_TIMERS()
 ASSERT_NO_ERRORS("login")
 local UI = ns.UI
 
--- the Persian letters of three keys, written as bytes so that this file stays plain ASCII
-local FA_G = "\217\132"        -- the letter on the G key
-local FA_F = "\216\168"        -- the letter on the F key
-local FA_D = "\219\140"        -- the letter on the D key (Persian yeh)
-local AR_D = "\217\138"        -- Arabic yeh: the same key on an Arabic keyboard
-assert(ns.MirrorKey("G") == FA_G, "G twin")
-assert(ns.MirrorKey("ALT-CTRL-F") == "ALT-CTRL-" .. FA_F, "twin keeps the modifiers")
-assert(ns.MirrorKey("F9") == nil and ns.MirrorKey("BUTTON4") == nil and ns.MirrorKey("MOUSEWHEELUP") == nil, "no twin")
-assert(ns.MirrorKey("SHIFT--") == nil, "minus key")
-assert(ns.LatinKey(FA_G) == "G" and ns.LatinKey("SHIFT-" .. FA_F) == "SHIFT-F", "back to English")
-assert(ns.LatinKey(AR_D) == "D" and ns.LatinKey(FA_D) == "D", "both spellings of yeh")
-assert(ns.LatinKey("F9") == "F9" and ns.LatinKey("ALT-G") == "ALT-G", "English stays")
-assert(ns.LatinKey(nil) == nil and ns.MirrorKey(nil) == nil, "nil is fine")
+-- Persian letters written as bytes, so that this file stays plain ASCII
+local FA_G = "\217\132"
+local FA_F = "\216\168"
+local function cap() return AureliaCapture end
+local function press(key) cap()._scripts.OnKeyDown(cap(), key) end
+local function count(action) return #{ GetBindingKey(action) } end
 
--- the first-run key (from Minimap.lua) gets its twin by itself
-local wheelKeys = { GetBindingKey("AURELIA_WHEEL") }
-assert(#wheelKeys == 2, "default key and its twin, got " .. #wheelKeys)
-assert(BINDINGS["G"] == "AURELIA_WHEEL" and BINDINGS[FA_G] == "AURELIA_WHEEL", "G and its twin")
-
--- the settings buttons only show the English key
+-- nothing is guessed: the first-run key is just G
+assert(BINDINGS["G"] == "AURELIA_WHEEL" and count("AURELIA_WHEEL") == 1, "only G at first")
 local kb1 = UI.KeyBind(UIParent, "AURELIA_WHEEL", 1, 160)
 local kb2 = UI.KeyBind(UIParent, "AURELIA_WHEEL", 2, 160)
-assert(kb1:Current() == "G", "slot 1 shows G, got " .. tostring(kb1:Current()))
-assert(kb2:Current() == nil, "slot 2 is empty")
+assert(kb1:Current() == "G" and kb2:Current() == nil)
 
--- a key pressed on the Persian keyboard while choosing becomes the English key, with its twin
-kb1:Apply(FA_F)
-assert(kb1:Current() == "F", "slot 1 is F now")
-assert(BINDINGS["F"] == "AURELIA_WHEEL" and BINDINGS[FA_F] == "AURELIA_WHEEL", "F and its twin")
-assert(BINDINGS["G"] == nil and BINDINGS[FA_G] == nil, "old key and its twin gone")
-assert(kb2:Current() == nil)
+-- a letter key: the second question appears, and the answer is bound too
+kb1:Apply("F")
+assert(cap():IsShown(), "second question shown")
+press(FA_F)
+assert(not cap():IsShown())
+assert(BINDINGS["F"] == "AURELIA_WHEEL" and BINDINGS[FA_F] == "AURELIA_WHEEL", "both names bound")
+assert(BINDINGS["G"] == nil, "old key gone")
+assert(kb1:Current() == "F" and kb2:Current() == nil, "only the first key is shown")
+assert(count("AURELIA_WHEEL") == 2)
+assert(ns.global.alts.AURELIA_WHEEL[FA_F] == "F")
 
--- slot 2 with a modifier
-kb2:Apply("ALT-" .. FA_G)
-assert(kb2:Current() == "ALT-G" and kb1:Current() == "F", "two keys")
-assert(BINDINGS["ALT-G"] == "AURELIA_WHEEL" and BINDINGS["ALT-" .. FA_G] == "AURELIA_WHEEL", "ALT-G twin")
+-- the other way round: first key typed on the Persian keyboard
+kb1:Apply(FA_G)
+assert(cap():IsShown())
+press("G")
+assert(BINDINGS[FA_G] == "AURELIA_WHEEL" and BINDINGS["G"] == "AURELIA_WHEEL" and BINDINGS["F"] == nil and BINDINGS[FA_F] == nil, "replaced as a pair")
+assert(kb1:Current() == FA_G, "shows the first key as typed")
+assert(UI.PrettyKey(FA_G) == FA_G and UI.PrettyKey("ALT-" .. FA_G) == "Alt+" .. FA_G, "other scripts shown whole")
+assert(UI.PrettyKey("SHIFT-F7") == "Shift+F7" and UI.PrettyKey("G") == "G" and UI.PrettyKey(nil) == "Not bound", "normal names unchanged")
 
--- the game's own copy lists them all, and Aurelia keeps its own copy of all four
-assert(#ns.global.keys.AURELIA_WHEEL == 4, "copy has all four, got " .. #ns.global.keys.AURELIA_WHEEL)
+-- the game gives the same name in both languages: nothing to add
+kb1:Apply("H")
+assert(cap():IsShown())
+local c0 = #CHAT
+press("H")
+assert(count("AURELIA_WHEEL") == 1 and #CHAT == c0 + 1 and CHAT[#CHAT]:find("same"), "same name noted")
 
--- unbinding slot 1 removes the key and its twin; slot 2 moves up
+-- skipping the question (Esc) keeps just the first key
+kb1:Apply("J")
+assert(cap():IsShown())
+press("ESCAPE")
+assert(not cap():IsShown() and count("AURELIA_WHEEL") == 1 and BINDINGS["J"] == "AURELIA_WHEEL")
+
+-- keys that do not depend on the language ask nothing
+for _, k in ipairs({ "F9", "SHIFT-F7", "BUTTON4", "MOUSEWHEELUP", "SPACE", "ALT-F2" }) do
+  kb1:Apply(k)
+  assert(not cap():IsShown(), k .. " asks nothing")
+end
+-- a modifier is part of the question
+kb1:Apply("ALT-G")
+assert(cap():IsShown())
+ALT = true; press("S"); ALT = false
+assert(BINDINGS["ALT-G"] == "AURELIA_WHEEL" and BINDINGS["ALT-S"] == "AURELIA_WHEEL", "modifier kept in the second name")
+-- answering with something that is not a letter key is skipped
+kb1:Apply("K"); assert(cap():IsShown()); press("F9")
+assert(BINDINGS["F9"] == nil and count("AURELIA_WHEEL") == 1, "not a letter key, skipped")
+
+-- a key another action uses is taken from it (and the player is told)
+SetBinding(FA_F, "SOMETHING_ELSE")
+kb1:Apply("F"); press(FA_F)
+assert(BINDINGS[FA_F] == "AURELIA_WHEEL" and CHAT[#CHAT - 1]:find("replaced"), "replaced with a message")
+
+-- slot 2 is independent, and the learned key follows its own first key
+kb2:Apply("L"); press(FA_G)
+assert(kb1:Current() == "F" and kb2:Current() == "L", "two shown keys")
+assert(count("AURELIA_WHEEL") == 4, "four names bound, got " .. count("AURELIA_WHEEL"))
+assert(#ns.global.keys.AURELIA_WHEEL == 4, "own copy keeps all four")
+
+-- unbinding slot 1 removes the key and what was learned for it; slot 2 moves up
 kb1:Clear()
-assert(BINDINGS["F"] == nil and BINDINGS[FA_F] == nil, "F and its twin removed")
-assert(kb1:Current() == "ALT-G" and kb2:Current() == nil, "ALT-G moved up")
-assert(BINDINGS["ALT-" .. FA_G] == "AURELIA_WHEEL", "its twin stays")
+assert(BINDINGS["F"] == nil and BINDINGS[FA_F] == nil, "first key and its twin gone")
+assert(kb1:Current() == "L" and kb2:Current() == nil and count("AURELIA_WHEEL") == 2)
+assert(ns.global.alts.AURELIA_WHEEL[FA_F] == nil, "forgotten")
 
--- a twin that something else already uses is not taken
-SetBinding("ALT-G", nil)
-SetBinding("ALT-" .. FA_G, nil)
-SetBinding(FA_D, "SOMETHING_ELSE")
-kb1:Apply("D")
-assert(BINDINGS["D"] == "AURELIA_WHEEL", "D bound")
-assert(BINDINGS[FA_D] == "SOMETHING_ELSE", "other action keeps the Persian letter")
-assert(kb1:Current() == "D")
+-- changing slot 2 keeps what slot 1 learned
+kb2:Apply("M"); press("M")
+assert(kb1:Current() == "L" and kb2:Current() == "M" and BINDINGS[FA_G] == "AURELIA_WHEEL", "slot 1 keeps its pair")
 
--- the game forgot every key at the next start: all of them come back, twins too
-SetBinding("D", nil)
-SetBinding(FA_D, nil)
-UI.SaveBindings()
-SetBinding("H", "AURELIA_NEXTPAGE")
-UI.SaveBindings()
-assert(BINDINGS[ns.MirrorKey("H")] == "AURELIA_NEXTPAGE", "page key has a twin")
-SetBinding("H", nil)
-SetBinding(ns.MirrorKey("H"), nil)
+-- the game forgot the keys at the next start: all come back
+local saved = {}
+for k, a in pairs(BINDINGS) do saved[k] = a end
+for k in pairs(saved) do SetBinding(k, nil) end
 ns.RestoreKeys()
-assert(BINDINGS["H"] == "AURELIA_NEXTPAGE" and BINDINGS[ns.MirrorKey("H")] == "AURELIA_NEXTPAGE", "restored with twin")
+for k, a in pairs(saved) do if a:find("^AURELIA_") then assert(BINDINGS[k] == a, "restored " .. k) end end
 
--- a key only found on the Persian keyboard (set in the game's own window) is shown as it is
-SetBinding("H", nil)
-SetBinding(ns.MirrorKey("H"), nil)
-SetBinding(FA_D, "AURELIA_PREVPAGE")
-local kb3 = UI.KeyBind(UIParent, "AURELIA_PREVPAGE", 1, 160)
-assert(kb3:Current() == FA_D, "Persian-only key still listed")
-
--- no change of keys during a fight
+-- no change during a fight, and a started question ends
 IN_COMBAT = true
 local before = {}
 for k, a in pairs(BINDINGS) do before[k] = a end
-kb3:Apply("K")
-UI.SaveBindings()
-for k, a in pairs(BINDINGS) do assert(before[k] == a, "binding changed in combat: " .. k) end
-for k in pairs(before) do assert(BINDINGS[k] == before[k]) end
+kb1:Apply("Q")
+for k, a in pairs(BINDINGS) do assert(before[k] == a, "changed in combat: " .. k) end
 IN_COMBAT = false
 
--- hold mode: the wheel reads its keys, twins included, without trouble
+-- the wheel watches every name it has
 BINDINGS = { G = "AURELIA_WHEEL", [FA_G] = "AURELIA_WHEEL" }
 BSEQ = { G = 1, [FA_G] = 2 }
 local keys = ns.WheelKeys()
 assert(#keys == 2 and keys[1].key == "G" and keys[2].key == FA_G, "wheel keys")
 
+-- the tip comes once
+local tips = 0
+for _, m in ipairs(CHAT) do if m:find("another keyboard language") then tips = tips + 1 end end
+assert(tips == 1 and ns.global.layoutTip126, "one tip, got " .. tips)
 ASSERT_NO_ERRORS("t21")
 print("T21 OK")

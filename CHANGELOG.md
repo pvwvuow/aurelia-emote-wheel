@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.6
+
+- **Keys on another keyboard language, done properly.** 1.2.5 guessed the name of each key on a Persian keyboard; that did not work. Now nothing is guessed: after you choose a letter or digit key in /aur, Aurelia asks for the same key once more on your other keyboard language (Esc skips it) and binds whatever name the game gives it. It works for every language. The settings window shows the first key only; unbinding it removes both. Keys that do not depend on the language (F keys, mouse buttons, the mouse wheel) ask nothing.
+- Names in other scripts are shown whole on the key buttons.
+- The automatic Persian twin keys of 1.2.5 are gone. If you got some, press your key's button in /aur once and choose the key again; that clears them.
+- A one-time chat tip says how to set the second language.
+
 ## 1.2.5
 
 - **Your keys work in every keyboard language.** The game names a key after the letter on it, so with a Persian keyboard the key that says G is a Persian letter and a key bound as "G" did nothing (and the other way round). Aurelia now binds each letter and digit key twice, as the English key and as the same key on a Persian keyboard, so the wheel, the page keys and the settings key work whichever language is on. The settings window shows the English key only; press a key on a Persian keyboard while choosing and it is turned into the English one. Unbinding a key removes both.
