@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.7
+
+- **Keys are taken in their English names.** On another keyboard language the game names a symbol key after the letter printed on it (the same key can be a sign or a Persian letter there and "`" on an English keyboard), so a key chosen that way only worked in that one language. Aurelia now refuses such a key and asks you to choose it again with the keyboard on English. Letters, digits, F keys and mouse buttons are the same in every language and were never affected. A key like that which is already set gets one note in chat at login.
+- Takes out the second-keyboard-language setup of 1.2.5 and 1.2.6. Keys work as in 1.2.4 again: they survive a restart, and a right-click anywhere cancels the wheel.
+
 ## 1.2.6
 
 - **Keys on another keyboard language, done properly.** 1.2.5 guessed the name of each key on a Persian keyboard; that did not work. Now nothing is guessed: after you choose a letter or digit key in /aur, Aurelia asks for the same key once more on your other keyboard language (Esc skips it) and binds whatever name the game gives it. It works for every language. The settings window shows the first key only; unbinding it removes both. Keys that do not depend on the language (F keys, mouse buttons, the mouse wheel) ask nothing.
