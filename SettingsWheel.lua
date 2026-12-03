@@ -118,8 +118,7 @@ S:RegisterTab(2, "wheel", "Wheel", function(pane)
         local p = pages()
         if #p >= ns.MAX_PAGES then UI.Notice("Pages", "The wheel can have up to " .. ns.MAX_PAGES .. " pages.") return end
         local copy = ns.CopyTable(curPage())
-        copy.name = (copy.name or "Page") .. " copy"
-        if #copy.name > 40 then copy.name = copy.name:sub(1, 40) end
+        copy.name = ns.Cut((copy.name or "Page") .. " copy", 40)
         local at = S.wheelPage + 1
         local map = {}
         for i = at, #p do map[i] = i + 1 end
@@ -175,11 +174,11 @@ S:RegisterTab(2, "wheel", "Wheel", function(pane)
     ---------------- middle: preview ----------------------------------
     local nameLabel = UI.Text(pane, "Page name", 12, C.text)
     nameLabel:SetPoint("TOPLEFT", 198, 0)
-    local nameEdit = UI.Edit(pane, 330, 26)
+    local nameEdit = UI.Edit(pane, 330, 26, false, 40)
     nameEdit:SetPoint("TOPLEFT", 198, -20)
     nameEdit.onChange = function(t)
         local pg = curPage()
-        pg.name = t:sub(1, 40)
+        pg.name = ns.Cut(t, 40)
         refreshList()
         api.view:Refresh()
     end
@@ -296,25 +295,27 @@ S:RegisterTab(2, "wheel", "Wheel", function(pane)
     gCustom:SetSize(238, 360)
     local cl1 = UI.Text(gCustom, "Name shown on the wheel", 12, C.text)
     cl1:SetPoint("TOPLEFT", 0, 0)
-    local cName = UI.Edit(gCustom, 238, 26)
+    local cName = UI.Edit(gCustom, 238, 26, false, 40)
     cName:SetPoint("TOPLEFT", 0, -18)
     cName.onChange = function(t)
         local s = slot()
         if s and s.t == "custom" then
-            s.name = t:sub(1, 40)
+            s.name = ns.Cut(t, 40)
             view:Refresh()
         end
     end
     local cl2 = UI.Text(gCustom, "Icon", 12, C.text)
     cl2:SetPoint("TOPLEFT", 0, -56)
-    local cIcon = UI.Edit(gCustom, 130, 26)
+    local cIcon = UI.Edit(gCustom, 130, 26, false, 200)
     cIcon:SetPoint("TOPLEFT", 0, -74)
     cIcon:SetPlaceholder("emote, path or ID")
+    local cIconTex
     cIcon.onChange = function(t)
         local s = slot()
         if s and s.t == "custom" then
-            s.icon = t:sub(1, 200)
+            s.icon = ns.Cut(t, 200)
             view:Refresh()
+            if cIconTex then cIconTex:SetTexture(ns.ResolveIcon(s.icon)) end
         end
     end
     local cPick = UI.Button(gCustom, "Pick", 52, 26, function()
@@ -330,16 +331,16 @@ S:RegisterTab(2, "wheel", "Wheel", function(pane)
     UI.Tip(cPick, "Pick an icon", "Use the icon of any emote. You can also type a game icon name (INV_Misc_Bell_01), a path or a file ID.")
     local cIconBox = UI.Box(gCustom, 46, 26, C.bg, C.line)
     cIconBox:SetPoint("LEFT", cPick, "RIGHT", 4, 0)
-    local cIconTex = cIconBox:CreateTexture(nil, "ARTWORK")
+    cIconTex = cIconBox:CreateTexture(nil, "ARTWORK")
     cIconTex:SetSize(22, 22)
     cIconTex:SetPoint("CENTER")
     local cl3 = UI.Text(gCustom, "What it does (one command per line)", 12, C.text)
     cl3:SetPoint("TOPLEFT", 0, -114)
-    local cCmd = UI.Edit(gCustom, 238, 110, true)
+    local cCmd = UI.Edit(gCustom, 238, 110, true, 1500)
     cCmd:SetPoint("TOPLEFT", 0, -132)
     cCmd.onChange = function(t)
         local s = slot()
-        if s and s.t == "custom" then s.cmd = t:sub(1, 1500) end
+        if s and s.t == "custom" then s.cmd = ns.Cut(t, 1500) end
     end
     local cHelp = UI.Text(gCustom, "Lines starting with / run as chat commands, for example:\n/dance\n/s Hello everyone!\nA line without a slash is simply said.\nCommands that cast spells are blocked by the game.", 11, C.dim)
     cHelp:SetPoint("TOPLEFT", 0, -250)
@@ -401,6 +402,13 @@ S:RegisterTab(2, "wheel", "Wheel", function(pane)
         if S.wheelSel < 1 then S.wheelSel = 1 end
         local s = slot()
         local t = s and s.t or "empty"
+        -- another slot than last time: a text field that still has the keyboard would keep showing
+        -- the old slot's text and write it into the new one, so typing stops here
+        local ident = s or (S.wheelPage .. ":" .. S.wheelSel)
+        if api.lastSlot ~= ident then
+            api.lastSlot = ident
+            cName:Blur(); cIcon:Blur(); cCmd:Blur()
+        end
         edTitle:SetText("Slot " .. S.wheelSel .. " of " .. pg.n)
         edSub:SetText("Slot 1 is at the top by default and the numbers go clockwise (Appearance tab can rotate or flip this).")
         typeDD:Refresh()
@@ -429,6 +437,18 @@ S:RegisterTab(2, "wheel", "Wheel", function(pane)
 
     function api.refresh()
         local pg = curPage()
+        if api.lastPage ~= pg then
+            -- another page than last time: same care for the page-name field, and a page that was
+            -- left with an empty name gets its number back
+            local old = api.lastPage
+            api.lastPage = pg
+            nameEdit:Blur()
+            if old and ns.Trim(old.name or "") == "" then
+                for i, p in ipairs(pages()) do
+                    if p == old then old.name = "Page " .. i end
+                end
+            end
+        end
         refreshList()
         if not nameEdit.edit:HasFocus() then nameEdit:SetValue(pg.name) end
         countDD:Refresh()
