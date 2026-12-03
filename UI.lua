@@ -404,7 +404,6 @@ local function buildMenu()
     m:EnableMouse(true)
     m:EnableMouseWheel(true)
     m:Hide()
-    UI.RegisterSpecial("AureliaMenu")
     m.bg = UI.Solid(m, "BACKGROUND", { C.bg[1], C.bg[2], C.bg[3], 1 })
     m.bg:SetAllPoints()
     UI.Border(m, C.line)
@@ -421,6 +420,13 @@ local function buildMenu()
     m.catcher = catcher
     m:SetScript("OnShow", function() catcher:Show() end)
     m:SetScript("OnHide", function() catcher:Hide() end)
+    UI.RegisterSpecial("AureliaMenu", 70)
+    -- small arrows when the list continues above or below (the mouse wheel scrolls it)
+    m.more = UI.Glyph(m, "down", 9, C.accent, "OVERLAY")
+    m.more:SetPoint("BOTTOMRIGHT", -5, 5)
+    m.less = UI.Glyph(m, "down", 9, C.accent, "OVERLAY")
+    m.less:SetTexCoord(0, 1, 1, 0)
+    m.less:SetPoint("TOPRIGHT", -5, -5)
     m:SetScript("OnMouseWheel", function(self, d)
         local n = #self.items
         if n <= ROWS then return end
@@ -464,6 +470,8 @@ local function buildMenu()
             row:Show()
         end
         for i = shown + 1, #self.rows do self.rows[i]:Hide() end
+        if self.offset > 0 then self.less:Show() else self.less:Hide() end
+        if self.offset + shown < #items then self.more:Show() else self.more:Hide() end
         self:SetHeight(shown * 22 + 4)
     end
     return m
@@ -542,7 +550,7 @@ end
 ------------------------------------------------------------------------
 -- Edit box (single line: just an underline; multi line: hairline box)
 ------------------------------------------------------------------------
-function UI.Edit(parent, w, h, multiline)
+function UI.Edit(parent, w, h, multiline, maxBytes)
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(w, h or 24)
     f.bg = UI.Solid(f, "BACKGROUND", C.faint)
@@ -561,12 +569,43 @@ function UI.Edit(parent, w, h, multiline)
     e:SetTextColor(C.text[1], C.text[2], C.text[3], 1)
     e:SetAutoFocus(false)
     e:SetTextInsets(6, 6, 4, 4)
-    e:SetMaxLetters(multiline and 3000 or 120)
+    maxBytes = maxBytes or (multiline and 1500 or 120)
+    e:SetMaxLetters(maxBytes)
+    if e.SetMaxBytes then e:SetMaxBytes(maxBytes + 1) end
     if multiline then
         e:SetMultiLine(true)
         e:SetPoint("TOPLEFT", 0, 0)
         e:SetWidth(w)
         if f.SetClipsChildren then f:SetClipsChildren(true) end
+        -- a long text scrolls inside the box: the line with the cursor always stays in view
+        f.offset = 0
+        local function place()
+            e:ClearAllPoints()
+            e:SetPoint("TOPLEFT", f, "TOPLEFT", 0, f.offset)
+        end
+        f.Place = place
+        e:SetScript("OnCursorChanged", function(_, _, y, _, ch)
+            if type(y) ~= "number" then return end
+            local view = f:GetHeight() or 0
+            local top = -y
+            local bottom = top + (type(ch) == "number" and ch or 14) + 8
+            local off = f.offset
+            if bottom > off + view then off = bottom - view end
+            if top - 4 < off then off = max(0, top - 4) end
+            if off ~= f.offset then
+                f.offset = off
+                place()
+            end
+        end)
+        f:EnableMouseWheel(true)
+        f:SetScript("OnMouseWheel", function(_, d)
+            local range = max(0, (e:GetHeight() or 0) - (f:GetHeight() or 0))
+            local off = ns.Clamp(f.offset - d * 28, 0, range)
+            if off ~= f.offset then
+                f.offset = off
+                place()
+            end
+        end)
     else
         e:SetMultiLine(false)
         e:SetAllPoints()
@@ -578,7 +617,7 @@ function UI.Edit(parent, w, h, multiline)
     e:SetScript("OnEditFocusGained", function() f:SetBorderColor(C.accent[1], C.accent[2], C.accent[3], 1) end)
     e:SetScript("OnEditFocusLost", function()
         f:SetBorderColor(C.line[1], C.line[2], C.line[3], 1)
-        if f.onCommit then f.onCommit(e:GetText()) end
+        if f.onCommit and not f.quiet then f.onCommit(e:GetText()) end
     end)
     e:SetScript("OnTextChanged", function(self, user)
         if f.placeholder then
@@ -590,9 +629,20 @@ function UI.Edit(parent, w, h, multiline)
     -- clicking anywhere in the field (also the empty part of a big box) starts typing
     f:EnableMouse(true)
     f:SetScript("OnMouseDown", function() e:SetFocus() end)
+    -- stop typing here without running onCommit (the thing being edited is about to change)
+    function f:Blur()
+        if not self.edit:HasFocus() then return end
+        self.quiet = true
+        self.edit:ClearFocus()
+        self.quiet = false
+    end
     function f:SetValue(t)
         self.edit:SetText(t or "")
         self.edit:SetCursorPosition(0)
+        if self.Place and self.offset ~= 0 then
+            self.offset = 0
+            self.Place()
+        end
         if self.placeholder then
             if (t or "") == "" then self.placeholder:Show() else self.placeholder:Hide() end
         end
@@ -854,7 +904,6 @@ function UI.CaptureKey(title, onKey, onClose)
         o:SetAllPoints(UIParent)
         o:SetFrameStrata("FULLSCREEN_DIALOG")
         o:SetFrameLevel(200)
-        UI.RegisterSpecial("AureliaCapture")
         o:EnableMouse(true)
         o:EnableKeyboard(true)
         o:EnableMouseWheel(true)
@@ -882,17 +931,16 @@ function UI.CaptureKey(title, onKey, onClose)
             o:Hide()
             if cb then cb(k) end
         end
-        o:SetScript("OnShow", function(self)
-            self.idle = 0
-            if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(false) end
-        end)
+        -- (a frame with the keyboard enabled keeps every key to itself by default, which is what
+        -- a capture needs; SetPropagateKeyboardInput is deliberately not touched: the game blocks
+        -- it during combat)
+        o:SetScript("OnShow", function(self) self.idle = 0 end)
         -- safety net: the overlay always disappears by itself
         o:SetScript("OnUpdate", function(self, elapsed)
             self.idle = (self.idle or 0) + elapsed
             if self.idle > 20 then self:Hide() end
         end)
         o:SetScript("OnKeyDown", function(self, key)
-            if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(false) end
             if key == "ESCAPE" then self:Hide() return end
             if MOD_KEYS[key] then return end
             finish(modPrefix() .. key)
@@ -914,12 +962,17 @@ function UI.CaptureKey(title, onKey, onClose)
             if c then c() end
         end)
         o:Hide()
+        UI.RegisterSpecial("AureliaCapture", 200)
         capture = o
     end
     capture.cb, capture.onClose = onKey, onClose
     capture.text:SetText(title or "Press a key")
     capture:Show()
 end
+
+ns.On("COMBAT_START", function()
+    if capture and capture:IsShown() then capture:Hide() end
+end)
 
 function UI.OpenGameKeybinds()
     local ok = pcall(function()
@@ -1039,7 +1092,7 @@ local function buildDialog()
     d:EnableMouse(true)
     d:SetToplevel(true)
     _G["AureliaConfirm"] = d
-    UI.RegisterSpecial("AureliaConfirm")
+    UI.RegisterSpecial("AureliaConfirm", 100)
     local x = UI.IconButton(d, "close", 12, function() d:Hide() end, 28)
     x:SetPoint("TOPRIGHT", -6, -6)
     x:SetFrameLevel(d:GetFrameLevel() + 10)
@@ -1093,7 +1146,7 @@ function UI.TextDialog(title, hint, text, onAccept, acceptLabel)
         d:EnableMouse(true)
         d:SetToplevel(true)
         _G["AureliaText"] = d
-        UI.RegisterSpecial("AureliaText")
+        UI.RegisterSpecial("AureliaText", 90)
         local x = UI.IconButton(d, "close", 12, function() d:Hide() end, 28)
         x:SetPoint("TOPRIGHT", -6, -6)
         x:SetFrameLevel(d:GetFrameLevel() + 10)
@@ -1180,12 +1233,56 @@ end
 ------------------------------------------------------------------------
 -- Closing helpers (every window can always be dismissed)
 ------------------------------------------------------------------------
-function UI.RegisterSpecial(name)
-    if not UISpecialFrames or not name then return end
-    for _, v in ipairs(UISpecialFrames) do
-        if v == name then return end
+-- Esc closes ONE Aurelia window at a time, the topmost first (a menu before the window under it,
+-- the wheel before the settings), instead of everything at once. The game only knows one hidden
+-- stand-in frame, "AureliaEscape": it is shown while any Aurelia window is open, and when the game
+-- hides it (Esc was pressed) the topmost open window is closed.
+local escList = {}
+local escProxy
+
+local function escSync()
+    if not escProxy then return end
+    local any = false
+    for _, it in ipairs(escList) do
+        if it.frame:IsShown() then any = true break end
     end
-    table.insert(UISpecialFrames, name)
+    if any ~= (escProxy:IsShown() and true or false) then
+        escProxy.internal = true
+        if any then escProxy:Show() else escProxy:Hide() end
+        escProxy.internal = false
+    end
+end
+
+-- call this after the frame's own OnShow / OnHide scripts are set (SetScript would drop the hooks)
+function UI.RegisterSpecial(name, order)
+    local frame = name and _G[name]
+    if not frame then return end
+    for _, it in ipairs(escList) do
+        if it.frame == frame then return end
+    end
+    if not escProxy then
+        -- no parent: hiding the whole interface (Alt+Z) must not look like Esc
+        escProxy = CreateFrame("Frame", "AureliaEscape")
+        escProxy:Hide()
+        escProxy:SetScript("OnHide", function(self)
+            if self.internal then return end
+            local top
+            for _, it in ipairs(escList) do
+                if it.frame:IsShown() and (not top or it.order > top.order) then top = it end
+            end
+            -- (an error in that window must not stop the game from closing other add-ons' windows)
+            if top then pcall(top.frame.Hide, top.frame) end
+            escSync()
+            -- and once more a moment later, in case the game does not let a frame show itself
+            -- again from inside its own OnHide
+            if C_Timer and C_Timer.After then C_Timer.After(0, escSync) end
+        end)
+        if UISpecialFrames then table.insert(UISpecialFrames, "AureliaEscape") end
+    end
+    escList[#escList + 1] = { frame = frame, order = order or 50 }
+    frame:HookScript("OnShow", escSync)
+    frame:HookScript("OnHide", escSync)
+    escSync()
 end
 
 function UI.CloseAll()
