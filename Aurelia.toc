@@ -17,3 +17,4 @@ Picker.lua
 Settings.lua
 SettingsWheel.lua
 Minimap.lua
+Fixes.lua
