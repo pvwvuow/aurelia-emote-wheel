@@ -28,11 +28,13 @@ Aurelia_Binding("WHEEL", "up")
 assert(not W.isOpen and #PERFORMED == before + 1, "hold release performs")
 assert(PERFORMED[#PERFORMED][2] == nil, "useTarget auto passes no target")
 
--- quick tap leaves it open in click mode
+-- hold mode: letting go over the middle closes without choosing; a tap does not leave it open
 wait()
 cursorAt(0, 0)
+local nbefore = #PERFORMED
 Aurelia_Binding("WHEEL", "down"); Aurelia_Binding("WHEEL", "up")
-assert(W.isOpen and W.mode == "click", "quick tap stays open")
+assert(not W.isOpen and #PERFORMED == nbefore, "tap closes, nothing performed")
+Aurelia_Binding("WHEEL", "down"); settle()
 W:OnClick("RightButton"); assert(not W.isOpen, "right click closes")
 
 -- click mode + keepOpen

@@ -44,13 +44,11 @@ assert(not W.isOpen, "closed after release")
 assert(#PERFORMED == 1 and PERFORMED[1][1] == expectedKeys[3]:upper(), "performed " .. tostring(PERFORMED[1] and PERFORMED[1][1]))
 print("performed:", PERFORMED[1][1], "target:", tostring(PERFORMED[1][2]))
 
--- quick tap leaves wheel open as click wheel
+-- hold mode is strict: a tap opens and closes the wheel again, nothing stays open
 NOW = NOW + 1
-Aurelia_Binding("WHEEL", "down"); Aurelia_Binding("WHEEL", "up")
-assert(W.isOpen and W.mode == "click", "tap keeps it open")
--- pressing again closes (hold mode, open)
-Aurelia_Binding("WHEEL", "down"); Aurelia_Binding("WHEEL", "up")
-assert(not W.isOpen, "second press closes")
+Aurelia_Binding("WHEEL", "down"); assert(W.isOpen and W.mode == "hold", "down opens")
+Aurelia_Binding("WHEEL", "up")
+assert(not W.isOpen, "tap does not leave the wheel open")
 
 -- click mode, keepOpen false
 db.mode = "click"
