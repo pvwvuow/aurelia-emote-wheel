@@ -64,6 +64,7 @@ assert(#PERFORMED == 2, "second emote performed")
 -- keepOpen
 db.keepOpen = true
 NOW = NOW + 1
+CURSOR_HOME()
 W:Open("click"); for i = 1, 10 do TICK(W.frame, 0.05) end
 cursorAt(90, L.radius); TICK(W.frame)
 NOW = NOW + 1

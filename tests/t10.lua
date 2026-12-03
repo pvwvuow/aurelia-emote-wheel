@@ -101,6 +101,7 @@ L.showEmpty = false; W:Close()
 -- page-jump slot in hold mode keeps the wheel open on the new page
 db.pages[1].slots[4] = { t = "page", page = 2 }
 db.mode = "hold"; db.lastPage = 1; wait()
+CURSOR_HOME()
 Aurelia_Binding("WHEEL", "down"); settle()
 cursorAt(slotAngle(4, n), L.radius); TICK(W.frame); assert(W.view.hover == 4)
 wait(0.5); Aurelia_Binding("WHEEL", "up")
