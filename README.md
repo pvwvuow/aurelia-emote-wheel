@@ -1,5 +1,3 @@
-![Aurelia: Emote Wheel](banner.png)
-
 # Aurelia
 
 A minimal, fantasy-styled emote wheel for World of Warcraft, with **its own icon for every emote**.
@@ -8,8 +6,6 @@ Hold a key, flick the mouse toward an emote, let go. No discs, no rings, no clut
 pictograms floating over the game, a soft light under the one you are about to use, and its name in
 the middle.
 
-![The wheel in game](wheel.png)
-
 ## Features
 
 - **258 emotes, 258 icons.** Every emote has its own white pictogram, drawn in one consistent style.
@@ -17,7 +13,7 @@ the middle.
   Mists Classic, Retail and WoW Forever. Emotes that do not exist in your client are dimmed and skipped.
 - **Your wheel, your pages.** 3 to 16 slots per page, up to 24 pages. A slot can be an
   emote, your own text or chat command (with any of the 258 icons), or a jump to another page.
-- **Hold or click.** Hold the key and release over an emote, or press once and click.
+- **Hold or click.** Hold the key and let go over an emote, or press once and click.
 - **Where you want it.** Around the cursor, always in the middle of the screen, or at a fixed spot.
 - **A real appearance editor** with a live preview: size, radius, icon size, light strength and size,
   zoom, idle brightness, names, 8 color themes (including Monochrome and High contrast) and 7 separate colors.
@@ -33,7 +29,7 @@ the middle.
 
 ## Use
 
-- On first login the wheel is bound to **Alt+G** if that key is free. Change it in `/aur` > General.
+- On first login the wheel is bound to **G** (or **T** if G is taken). Hold it, move toward an emote, let go. Change the key in `/aur` > General.
 - Type **`/aur`** to open the settings. There is also a minimap button (left-click: settings,
   right-click: wheel).
 - With the wheel open: mouse wheel changes the page, right-click or Esc closes it.

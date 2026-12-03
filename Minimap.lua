@@ -108,23 +108,44 @@ ns.On("LOGIN", function()
     if C_Timer and C_Timer.After then C_Timer.After(2, try) else try() end
 end)
 
--- first run: give the wheel a key if a free one exists, so it works right away
+-- the wheel's own key: a single key that is easy to hold, taken from this list if it is free
+local DEFAULT_KEYS = { "G", "T" }
+local function freeKey()
+    for _, k in ipairs(DEFAULT_KEYS) do
+        local action = GetBindingAction and GetBindingAction(k) or ""
+        if action == "" or action == nil then return k end
+    end
+end
+
+-- first run: give the wheel a key if a free one exists, so it works right away.
+-- Up to 1.2.1 the key was Alt+G; if that is still the only key, it moves to the new one, once.
 ns.On("LOGIN", function()
-    if ns.global.autoBound then return end
+    if ns.global.autoBound and ns.global.keyMoved122 then return end
     local function try()
         if InCombatLockdown() then return end
+        local firstRun = not ns.global.autoBound
         ns.global.autoBound = true
+        ns.global.keyMoved122 = true
         local keys = { GetBindingKey("AURELIA_WHEEL") }
-        if #keys > 0 then return end
-        for _, k in ipairs({ "ALT-G", "CTRL-ALT-G", "SHIFT-ALT-G" }) do
-            local action = GetBindingAction and GetBindingAction(k) or ""
-            if action == "" or action == nil then
-                if SetBinding(k, "AURELIA_WHEEL") then
+        if #keys > 0 then
+            if not firstRun and #keys == 1 and keys[1] == "ALT-G" then
+                local k = freeKey()
+                if k and SetBinding(k, "AURELIA_WHEEL") then
+                    SetBinding("ALT-G", nil)
                     UI.SaveBindings()
-                    ns.Print("The wheel is bound to " .. UI.PrettyKey(k) .. " (hold it in game). Change it in /aur.")
+                    ns.Print("The wheel key is now " .. UI.PrettyKey(k) .. " (it was Alt+G). Change it in /aur.")
                 end
-                return
             end
+            return
+        end
+        if not firstRun then return end
+        local k = freeKey()
+        if k then
+            if SetBinding(k, "AURELIA_WHEEL") then
+                UI.SaveBindings()
+                ns.Print("The wheel is bound to " .. UI.PrettyKey(k) .. " (hold it in game). Change it in /aur.")
+            end
+            return
         end
         ns.Print("Pick a key for the wheel in /aur (General tab).")
     end

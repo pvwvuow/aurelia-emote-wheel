@@ -27,7 +27,7 @@ the one you are about to use.
 
 ## Getting started
 
-1. Install, log in. The wheel is bound to **Alt+G** if that key is free.
+1. Install, log in. The wheel is bound to **G** (or **T** if G is taken). Hold it, move toward an emote, let go.
 2. `/aur` opens the settings (or left-click the minimap button).
 3. Wheel page: click a slot, choose what it does. Appearance page: make it pretty.
 

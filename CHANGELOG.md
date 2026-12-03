@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.2
+
+- Hold mode is now really hold: keep the key down, let go over an emote to use it, let go anywhere else to close. A quick tap no longer leaves the wheel open (use "Press the key, then click a slot" for that). If the game misses the key release, the wheel notices the key is up and closes anyway.
+- New default key: **G** (or **T** if G is taken) instead of Alt+G. If Alt+G is still the wheel's only key, it moves to the new one once.
+- The name Aurelia is in the middle of the wheel when no emote is under the cursor, with the page name under it.
+
 ## 1.2.1
 
 - Renamed to **Aurelia** (CurseForge: *Emote Wheel: Aurelia*). New logo: a golden four-point star.
