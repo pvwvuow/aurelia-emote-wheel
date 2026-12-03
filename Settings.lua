@@ -274,7 +274,7 @@ S:RegisterTab(1, "general", "General", function(pane)
         { value = "hold", text = "Hold the key, release over a slot to choose" },
         { value = "click", text = "Press the key, then click a slot" },
     }, function() return db().mode end, function(v) db().mode = v end), 46)
-    L:Note("Hold mode: a quick tap leaves the wheel open so you can click it. Right-click or Esc closes it.", 16)
+    L:Note("Hold mode: keep the key down, move toward an emote and let go to use it. Let go over the middle to close without choosing. Click mode: right-click or Esc closes the wheel.", 28)
 
     local function keyRow(label, action)
         local row = CreateFrame("Frame", nil, scroll.content)
