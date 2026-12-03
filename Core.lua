@@ -35,6 +35,18 @@ function ns.Trim(s)
     return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+-- shortens a string to at most maxBytes without cutting a multi-byte (UTF-8) character in half
+function ns.Cut(s, maxBytes)
+    if type(s) ~= "string" or #s <= maxBytes then return s end
+    local e = maxBytes
+    while e > 0 do
+        local b = s:byte(e + 1)
+        if not b or b < 128 or b >= 192 then break end
+        e = e - 1
+    end
+    return s:sub(1, e)
+end
+
 function ns.CopyTable(t)
     if type(t) ~= "table" then return t end
     local r = {}
@@ -120,12 +132,11 @@ function ns.RefreshAvailability()
         if type(tok) == "string" then
             found = true
             tokens[tok] = true
-            for j = 1, 6 do
+            for j = 1, 30 do
                 local c = _G["EMOTE" .. i .. "_CMD" .. j]
-                if type(c) == "string" then
-                    c = c:lower():gsub("^/", "")
-                    cmds[c] = tok
-                end
+                if type(c) ~= "string" then break end
+                c = c:lower():gsub("^/", "")
+                cmds[c] = tok
             end
         end
     end
@@ -263,8 +274,7 @@ end
 
 local function str(v, maxlen, def)
     if type(v) ~= "string" then return def end
-    if #v > maxlen then v = v:sub(1, maxlen) end
-    return v
+    return ns.Cut(v, maxlen)
 end
 
 function ns.CleanSlot(s)
@@ -369,7 +379,15 @@ function ns.InitDB()
     if type(d.profiles) ~= "table" then d.profiles = {} end
     if type(d.chars) ~= "table" then d.chars = {} end
     if type(d.global) ~= "table" then d.global = {} end
+    for name, p in pairs(d.profiles) do
+        if type(name) ~= "string" or type(p) ~= "table" then d.profiles[name] = nil end
+    end
+    for ck, pn in pairs(d.chars) do
+        if type(ck) ~= "string" or type(pn) ~= "string" then d.chars[ck] = nil end
+    end
     ns.Merge(d.global, ns.DefaultGlobal())
+    if type(d.global.minimap) ~= "table" then d.global.minimap = ns.DefaultGlobal().minimap end
+    d.global.minimap.angle = tonumber(d.global.minimap.angle) or 215
     d.global.settingsScale = ns.Clamp(tonumber(d.global.settingsScale) or 1, 0.6, 1.5)
     ns.global = d.global
     local ck = ns.CharKey()
@@ -402,7 +420,7 @@ end
 function ns.ValidProfileName(name)
     name = ns.Trim(name)
     if name == "" then return nil, "Enter a profile name." end
-    if #name > 30 then return nil, "Name is too long (max 30)." end
+    if #name > 64 then return nil, "That name is too long." end
     if AureliaDB.profiles[name] then return nil, "A profile with that name already exists." end
     return name
 end
@@ -676,6 +694,14 @@ function ns.ResolveSlot(slot)
     return { kind = "empty", label = "Empty", icon = ns.MEDIA .. "ui_plus.tga", avail = false }
 end
 
+-- true while the game does not let add-ons send chat (boss encounters, rated matches, some instances)
+function ns.ChatLocked()
+    local f = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+    if not f then return false end
+    local ok, locked = pcall(function() return f() == true end)
+    return ok and locked or false
+end
+
 local lastEmote = 0
 function ns.PerformEmote(key, silent)
     local e = ns.emoteByKey[key]
@@ -692,7 +718,13 @@ function ns.PerformEmote(key, silent)
     local target = (ns.db.useTarget == "never") and "none" or nil
     local ok = false
     if C_ChatInfo and C_ChatInfo.PerformEmote then
-        ok = pcall(C_ChatInfo.PerformEmote, e.token, target)
+        local res
+        ok, res = pcall(C_ChatInfo.PerformEmote, e.token, target)
+        if ok and res == false then
+            -- the game itself refused (it returns false while emotes are restricted)
+            if not silent then ns.Print(e.label .. ": the game doesn't allow this emote right now.") end
+            return false
+        end
     end
     if not ok and DoEmote then
         ok = pcall(DoEmote, e.token, target)
@@ -705,29 +737,60 @@ function ns.PerformEmote(key, silent)
     return ok
 end
 
-function ns.RunSlash(line)
+-- the chat edit box the game itself would use for a typed line
+local function chatEditBox()
     local eb = DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.editBox
-    if not eb or not ChatEdit_SendText then return false end
+    if not eb and ChatFrame1 then eb = ChatFrame1.editBox end
+    if not eb then eb = ChatFrame1EditBox end
+    return eb
+end
+
+-- runs one chat line exactly as if it had been typed and sent
+function ns.RunSlash(line)
+    local eb = chatEditBox()
+    if not eb or not eb.SetText then return false end
+    -- current clients: the edit box sends itself; older ones: the global function
+    local send
+    if type(eb.SendText) == "function" then
+        send = function() eb:SendText() end
+    elseif ChatEdit_SendText then
+        send = function() ChatEdit_SendText(eb) end
+    else
+        return false
+    end
+    local old = eb.GetText and eb:GetText() or ""
     local ok = pcall(function()
-        local old = eb:GetText()
         eb:SetText(line)
-        ChatEdit_SendText(eb)
-        eb:SetText(old or "")
+        send()
     end)
+    pcall(eb.SetText, eb, old or "")
     return ok
+end
+
+-- says a plain line of text
+function ns.Say(text)
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    if send and pcall(send, text, "SAY") then return true end
+    return ns.RunSlash("/s " .. text)
 end
 
 function ns.RunCommandText(text)
     if type(text) ~= "string" then return false end
-    local ran = false
+    local ran, blocked = false, false
+    local locked = ns.ChatLocked()
     for line in text:gmatch("[^\r\n]+") do
         line = ns.Trim(line)
         if line ~= "" then
-            if line:sub(1, 1) ~= "/" then line = "/s " .. line end
-            ns.RunSlash(line)
-            ran = true
+            if line:sub(1, 1) == "/" then
+                if ns.RunSlash(line) then ran = true end
+            elseif locked then
+                blocked = true
+            elseif ns.Say(line) then
+                ran = true
+            end
         end
     end
+    if blocked then ns.Print("The game doesn't let add-ons send chat right now (encounter or instance rules), so the text was not said.") end
     return ran
 end
 
@@ -759,6 +822,7 @@ local boot = CreateFrame("Frame")
 boot:RegisterEvent("ADDON_LOADED")
 boot:RegisterEvent("PLAYER_LOGIN")
 boot:RegisterEvent("PLAYER_REGEN_DISABLED")
+boot:RegisterEvent("PLAYER_REGEN_ENABLED")
 boot:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then
         if arg1 ~= ADDON then return end
@@ -772,6 +836,8 @@ boot:SetScript("OnEvent", function(_, event, arg1)
         end
     elseif event == "PLAYER_REGEN_DISABLED" then
         ns.Fire("COMBAT_START")
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        ns.Fire("COMBAT_END")
     end
 end)
 
