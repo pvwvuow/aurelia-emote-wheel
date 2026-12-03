@@ -15,6 +15,8 @@ NOW = 1000
 function GetTime() return NOW end
 
 CURSOR = { 960, 540 }
+-- back to where every fake frame has its middle (a wheel that opens around the cursor starts like this)
+function CURSOR_HOME() CURSOR[1], CURSOR[2] = 960, 540 end
 function GetCursorPosition() return CURSOR[1], CURSOR[2] end
 
 IN_COMBAT = false
@@ -134,7 +136,7 @@ function Obj:_fire(name, ...)
     if f then f(self, ...) end
     for _, h in ipairs(self._hooks[name] or {}) do h(self, ...) end
 end
-function Obj:SetScript(name, fn) self._scripts[name] = fn end
+function Obj:SetScript(name, fn) self._scripts[name] = fn; self._hooks[name] = nil end
 function Obj:GetScript(name) return self._scripts[name] end
 function Obj:HookScript(name, fn)
     self._hooks[name] = self._hooks[name] or {}
@@ -156,6 +158,7 @@ function Obj:SetFont(path, size, flags)
     assert(type(path) == "string", "SetFont path")
     assert(type(size) == "number" and size > 0, "SetFont size")
     self._font = true
+    self._fontPath = path
 end
 function Obj:GetFont() return "Fonts\\FRIZQT__.TTF", 12, "" end
 function Obj:SetTextColor(r, g, b, a)
@@ -218,12 +221,17 @@ function Obj:SetCursorPosition() end
 function Obj:HighlightText() end
 
 function Obj:Raise() end
+function Obj:SetHitRectInsets(l, r, t, b)
+    assert(type(l) == "number" and type(r) == "number" and type(t) == "number" and type(b) == "number", "insets")
+    self._insets = { l, r, t, b }
+end
 function Obj:IsMouseOver() return false end
 
 function CreateFrame(kind, name, parent, template)
     assert(type(kind) == "string", "CreateFrame kind")
     assert(template == nil, "template used: " .. tostring(template))
     local f = new(kind, parent or UIParent)
+    f._noParent = (parent == nil)
     f._name = name
     f._shown = true
     if name then _G[name] = f end
@@ -263,7 +271,10 @@ CHAT = {}
 DEFAULT_CHAT_FRAME = { editBox = setmetatable({ _text = "", _scripts = {}, _hooks = {}, _kind = "EditBox", _children = {} }, Obj) }
 function DEFAULT_CHAT_FRAME:AddMessage(m) CHAT[#CHAT + 1] = m end
 SENT = {}
-function ChatEdit_SendText(eb) SENT[#SENT + 1] = eb:GetText() end
+-- current clients: the edit box sends itself (ChatFrameEditBoxMixin:SendText); the old global
+-- only exists with the deprecation fallbacks. Tests switch between the two with these.
+function DEFAULT_CHAT_FRAME.editBox:SendText() SENT[#SENT + 1] = self:GetText() end
+ChatEdit_SendText = nil
 
 -----------------------------------------------------------------------
 -- game API
@@ -283,6 +294,19 @@ SOUNDS = {}
 function PlaySound(id) SOUNDS[#SOUNDS + 1] = id end
 
 UISpecialFrames = {}
+-- what the game does when Esc is pressed: hide every shown "special" frame
+function CloseSpecialWindows()
+    local found = false
+    for _, name in ipairs(UISpecialFrames) do
+        local f = _G[name]
+        if f and f:IsShown() then f:Hide(); found = true end
+    end
+    return found
+end
+KEYS_DOWN = {}
+function IsKeyDown(k) return KEYS_DOWN[k] and true or false end
+MOUSE_DOWN = {}
+function IsMouseButtonDown(b) return MOUSE_DOWN[b] and true or false end
 SlashCmdList = {}
 function ReloadUI() RELOADED = true end
 
