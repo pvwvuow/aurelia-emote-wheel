@@ -115,9 +115,21 @@ end
 ------------------------------------------------------------------------
 -- search + filter bar (shared by popup and library)
 ------------------------------------------------------------------------
-function ns.NewEmoteFilterBar(parent, grid, width)
+-- The category and the "hide" box are saved with the settings (the Library page; they used to be forgotten at every
+-- start). keep = false: they last as long as the window (the popup picker, which starts on every category).
+function ns.NewEmoteFilterBar(parent, grid, width, keep)
     local bar = CreateFrame("Frame", nil, parent)
     bar:SetSize(width, 50)
+    local function kept()
+        if keep == false then return nil end
+        local t = ns.global and ns.global.library
+        return type(t) == "table" and t or nil
+    end
+    local k0 = kept()
+    if k0 then
+        if type(k0.cat) == "string" and (k0.cat == "all" or ns.catByKey[k0.cat]) then grid.filter.cat = k0.cat end
+        grid.filter.hideUnavail = k0.hideUnavail and true or false
+    end
     local search = UI.Edit(bar, 200, 26)
     search:SetPoint("TOPLEFT", 0, 0)
     search:SetPlaceholder("Search emotes...")
@@ -126,12 +138,18 @@ function ns.NewEmoteFilterBar(parent, grid, width)
     end
     local cat = UI.Dropdown(bar, nil, 170, ns.CategoryItems(),
         function() return grid.filter.cat end,
-        function(v) grid:SetFilter("cat", v) end)
+        function(v)
+            grid:SetFilter("cat", v)
+            local k = kept(); if k then k.cat = v end
+        end)
     cat:SetPoint("LEFT", search, "RIGHT", 10, 0)
     cat:Refresh()
     local hide = UI.Check(bar, "Hide emotes this client doesn't have",
         function() return grid.filter.hideUnavail end,
-        function(v) grid:SetFilter("hideUnavail", v) end)
+        function(v)
+            grid:SetFilter("hideUnavail", v)
+            local k = kept(); if k then k.hideUnavail = v and true or false end
+        end)
     hide:SetPoint("TOPLEFT", 0, -30)
     hide:Refresh()
     bar.search, bar.cat, bar.hide = search, cat, hide
@@ -178,7 +196,7 @@ function ns.OpenEmotePicker(onPick, title, selectedKey)
         })
         p.grid.scroll:SetPoint("TOPLEFT", 16, -90)
         p.grid.onCount = function(n) p.count:SetText(n .. " emotes") end
-        p.bar = ns.NewEmoteFilterBar(p, p.grid, 588)
+        p.bar = ns.NewEmoteFilterBar(p, p.grid, 588, false)
         p.bar:SetPoint("TOPLEFT", 16, -40)
         p.close = UI.Button(p, "Cancel", 100, 26, function() p:Hide() end)
         p.close:SetPoint("BOTTOMRIGHT", -16, 14)

@@ -244,13 +244,15 @@ function ns.DefaultProfile()
             showDots = true, showCenter = true, dimUnavailable = true,
             clampScreen = true, reduceMotion = false,
             colors = ns.CopyTable(ns.themeByKey.gilded.colors),
+            ownAlpha = {},      -- [color key] = true: its opacity was set by the player, so a theme leaves it alone
         },
         pages = defaultPages(),
     }
 end
 
 function ns.DefaultGlobal()
-    return { minimap = { hide = false, angle = 215 }, welcome = true, autoBound = false, settingsScale = 1.0 }
+    return { minimap = { hide = false, angle = 215 }, welcome = true, autoBound = false, settingsScale = 1.0,
+        library = { cat = "all", hideUnavail = false } }
 end
 
 ------------------------------------------------------------------------
@@ -353,6 +355,11 @@ function ns.Sanitize(p)
         L[k] = L[k] and true or false
     end
     for key, def in pairs(d.look.colors) do L.colors[key] = cleanColor(L.colors[key], def) end
+    local own = {}
+    if type(L.ownAlpha) == "table" then
+        for key in pairs(d.look.colors) do if L.ownAlpha[key] == true then own[key] = true end end
+    end
+    L.ownAlpha = own
     p.pages = ns.CleanPages(p.pages)
     if p.lastPage > #p.pages then p.lastPage = 1 end
     return p
@@ -361,6 +368,7 @@ end
 ------------------------------------------------------------------------
 -- saved variables + profiles
 ------------------------------------------------------------------------
+local rememberLook   -- defined further down, with the rule for opacities and themes
 function ns.CharKey()
     local name = UnitName and UnitName("player") or "Player"
     local realm = GetRealmName and GetRealmName() or "Realm"
@@ -389,6 +397,10 @@ function ns.InitDB()
     if type(d.global.minimap) ~= "table" then d.global.minimap = ns.DefaultGlobal().minimap end
     d.global.minimap.angle = tonumber(d.global.minimap.angle) or 215
     d.global.settingsScale = ns.Clamp(tonumber(d.global.settingsScale) or 1, 0.6, 1.5)
+    local lib = d.global.library
+    if type(lib) ~= "table" then lib = {}; d.global.library = lib end
+    if type(lib.cat) ~= "string" or not (lib.cat == "all" or ns.catByKey[lib.cat]) then lib.cat = "all" end
+    lib.hideUnavail = lib.hideUnavail and true or false
     ns.global = d.global
     local ck = ns.CharKey()
     local pname = d.chars[ck]
@@ -405,9 +417,70 @@ function ns.SetProfile(name, silent)
     if not d.profiles[name] then return false end
     ns.profileName = name
     ns.db = ns.Sanitize(d.profiles[name])
+    rememberLook()
     d.chars[ns.CharKey()] = name
     if not silent then ns.Fire("PROFILE_CHANGED") end
     return true
+end
+
+-- An opacity the player set himself outlives a theme. The Appearance page changes colors in three ways, and they
+-- are told apart here by what happened to the tables (every one of them ends in LOOK_CHANGED):
+--   a theme was chosen:         look.colors is a NEW table (a copy of the theme's colors)
+--   the appearance was reset:   look itself is a new table
+--   one color or one opacity:   look.colors is the same table and one entry in it differs
+-- Before 1.2.8 choosing a theme threw away every opacity set by hand (shade, light, haze, rune...).
+local seen = {}
+function rememberLook()
+    local L = ns.db and ns.db.look
+    seen = {}
+    if type(L) ~= "table" or type(L.colors) ~= "table" then return end
+    seen.look, seen.colors, seen.alpha = L, L.colors, {}
+    for k, c in pairs(L.colors) do
+        if type(c) == "table" then seen.alpha[k] = c[4] end
+    end
+end
+ns.On("LOOK_CHANGED", function()
+    local L = ns.db and ns.db.look
+    if type(L) ~= "table" or type(L.colors) ~= "table" then return end
+    if type(L.ownAlpha) ~= "table" then L.ownAlpha = {} end
+    if seen.look == L and seen.alpha then
+        if seen.colors ~= L.colors then
+            for k, c in pairs(L.colors) do          -- a theme: the player's own opacities go back in
+                local a = seen.alpha[k]
+                if L.ownAlpha[k] and type(c) == "table" and type(a) == "number" and a == a then c[4] = ns.Clamp(a, 0, 1) end
+            end
+        else
+            for k, c in pairs(L.colors) do          -- an opacity was moved by hand: it is the player's from now on
+                if type(c) == "table" and c[4] ~= seen.alpha[k] then L.ownAlpha[k] = true end
+            end
+        end
+    end
+    rememberLook()
+end)
+
+-- Called when the game is about to write the settings to its file. A number that is not a number (or anything that
+-- is not plain data) would be written in a way the game cannot read back, and it then throws the WHOLE file away:
+-- every profile and every setting. So nothing like that is left in it. Missing values get their defaults at the
+-- next start (ns.Sanitize).
+local function cleanSaved(t, depth, seen)
+    seen[t] = true
+    for k, v in pairs(t) do
+        local kind, kk = type(v), type(k)
+        if kk ~= "string" and kk ~= "number" then
+            t[k] = nil
+        elseif kind == "number" then
+            if v ~= v or v == math.huge or v == -math.huge then t[k] = nil end
+        elseif kind == "table" then
+            if depth >= 12 or seen[v] then t[k] = nil else cleanSaved(v, depth + 1, seen) end
+        elseif kind ~= "string" and kind ~= "boolean" then
+            t[k] = nil
+        end
+    end
+end
+function ns.CleanSaved()
+    local seen = {}
+    if type(AureliaDB) == "table" then pcall(cleanSaved, AureliaDB, 0, seen) end
+    if type(GobsmackDB) == "table" and not seen[GobsmackDB] then pcall(cleanSaved, GobsmackDB, 0, seen) end
 end
 
 function ns.ListProfiles()
@@ -470,6 +543,7 @@ function ns.ResetProfile()
     for k in pairs(p) do p[k] = nil end
     ns.Merge(p, ns.DefaultProfile())
     ns.db = ns.Sanitize(p)
+    rememberLook()
     ns.Fire("PROFILE_CHANGED")
 end
 
@@ -823,6 +897,7 @@ boot:RegisterEvent("ADDON_LOADED")
 boot:RegisterEvent("PLAYER_LOGIN")
 boot:RegisterEvent("PLAYER_REGEN_DISABLED")
 boot:RegisterEvent("PLAYER_REGEN_ENABLED")
+pcall(boot.RegisterEvent, boot, "PLAYER_LOGOUT")
 boot:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then
         if arg1 ~= ADDON then return end
@@ -834,6 +909,10 @@ boot:SetScript("OnEvent", function(_, event, arg1)
         if ns.db.enabled and ns.global.welcome then
             ns.Print("v" .. ns.VERSION .. " loaded. Type /aur for settings.")
         end
+    elseif event == "PLAYER_LOGOUT" then
+        -- "Delete ALL Aurelia data" empties AureliaDB; the old name's copy goes too, or it would be taken over again
+        if AureliaDB == nil then GobsmackDB = nil end
+        ns.CleanSaved()
     elseif event == "PLAYER_REGEN_DISABLED" then
         ns.Fire("COMBAT_START")
     elseif event == "PLAYER_REGEN_ENABLED" then

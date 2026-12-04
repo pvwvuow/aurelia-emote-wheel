@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.8
+
+- **Your own opacity is no longer thrown away by a theme.** An opacity set by hand on the Appearance page (the shade behind the emotes, the light on hover, the haze, the rune, or the small opacity slider beside any color) went back to the theme's value the moment a color theme was chosen, also when the same theme was chosen again. It now stays as you set it; a theme only changes the opacities you never touched. "Reset appearance to default" still resets everything.
+- **The Library page remembers** its category and "Hide emotes this client doesn't have". They were forgotten at every start.
+- **The saved settings can no longer become unreadable.** If a broken value ever got into them, the game would throw the whole settings file away at the next start: every profile and every option. Such a value is now taken out when the game saves, and only that one value goes back to its default.
+- "Delete ALL Aurelia data" also removes the copy kept under the add-on's old name.
+- New test: every control of the settings window is changed, the game is closed and started again, and all of it has to be there still.
+
 ## 1.2.7
 
 - **Keys are taken in their English names.** On another keyboard language the game names a symbol key after the letter printed on it (the same key can be a sign or a Persian letter there and "`" on an English keyboard), so a key chosen that way only worked in that one language. Aurelia now refuses such a key and asks you to choose it again with the keyboard on English. Letters, digits, F keys and mouse buttons are the same in every language and were never affected. A key like that which is already set gets one note in chat at login.
