@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.9
+
+- **The mouse wheel stops at the first and the last page.** Scrolling past the last page used to throw you back to the first one (and up from the first page to the last), so one flick too many lost your place. Now the wheel simply stays on the last or the first page. The next / previous page keys and `/aur page next` still go round.
+
 ## 1.2.8
 
 - **Your own opacity is no longer thrown away by a theme.** An opacity set by hand on the Appearance page (the shade behind the emotes, the light on hover, the haze, the rune, or the small opacity slider beside any color) went back to the theme's value the moment a color theme was chosen, also when the same theme was chosen again. It now stays as you set it; a theme only changes the opacities you never touched. "Reset appearance to default" still resets everything.
