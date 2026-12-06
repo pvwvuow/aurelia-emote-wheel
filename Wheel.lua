@@ -827,9 +827,7 @@ function W:EditPosition()
 end
 
 function W:FinishEdit()
-    if not self.editing then
-        return
-    end
+    if not self.editing then return end
     local f = self.frame
     local cx, cy = f:GetCenter()
     if cx then
@@ -841,7 +839,6 @@ function W:FinishEdit()
     f:Hide() -- OnHide clears editing and fires WHEEL_EDIT_DONE
 end
 
-ns.OnPROFILE = nil
 ns.On("PROFILE_CHANGED", function()
     if W.view and W.isOpen then W:Close() end
 end)
