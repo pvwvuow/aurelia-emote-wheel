@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.10
+
+- **The mouse wheel turns pages anywhere on the screen**, not only with the pointer over the wheel. A hold wheel (key held down) and a "keep the wheel open" wheel used to pass the mouse wheel to the game as soon as the pointer left the wheel, so the camera zoomed and the page did not change. While such a wheel is open, the mouse wheel now goes to the pages; clicks still go to the game as before. When "Mouse wheel changes pages" is off, the game keeps its mouse wheel.
+
 ## 1.2.9
 
 - **The mouse wheel stops at the first and the last page.** Scrolling past the last page used to throw you back to the first one (and up from the first page to the last), so one flick too many lost your place. Now the wheel simply stays on the last or the first page. The next / previous page keys and `/aur page next` still go round.

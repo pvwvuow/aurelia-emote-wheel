@@ -479,6 +479,20 @@ function W:Init()
     f:SetScript("OnHide", function() W:OnHide() end)
     UI.RegisterSpecial("AureliaWheel", 20)
 
+    -- The mouse wheel turns pages anywhere on the screen, not only over the wheel. A click wheel
+    -- already covers the screen; a hold wheel or a "keep open" wheel leaves clicks to the game, so
+    -- this screen-wide frame takes the mouse wheel only: clicks and the pointer go through it.
+    local c = CreateFrame("Frame", "AureliaWheelScroll", UIParent)
+    c:SetFrameStrata("FULLSCREEN_DIALOG")
+    c:SetAllPoints(UIParent)
+    c:EnableMouse(false)
+    if c.SetMouseClickEnabled then c:SetMouseClickEnabled(false) end
+    if c.SetMouseMotionEnabled then c:SetMouseMotionEnabled(false) end
+    c:EnableMouseWheel(true)
+    c:SetScript("OnMouseWheel", function(_, d) W:OnWheel(d) end)
+    c:Hide()
+    self.scroller = c
+
     ns.On("PROFILE_CHANGED", function()
         W.startPage = nil
         if W.isOpen then W:Close() end
@@ -536,6 +550,14 @@ function W:WantsModal()
         and not ns.db.keepOpen) and true or false
 end
 
+-- Pages by mouse wheel away from the wheel: needed when the wheel is not covering the screen itself.
+-- Not while it is being moved, not when tried from the settings window (its lists scroll), and not
+-- when "Mouse wheel changes pages" is off (the camera keeps its zoom).
+function W:WantsScroller()
+    return (self.isOpen and not self.modal and not self.editing and self.opener ~= "settings"
+        and ns.db.wheelScroll) and true or false
+end
+
 function W:UpdateHitRect()
     local f = self.frame
     if not f then return end
@@ -543,6 +565,16 @@ function W:UpdateHitRect()
     if f.SetHitRectInsets then
         local n = self.modal and -20000 or 0
         f:SetHitRectInsets(n, n, n, n)
+    end
+    local c = self.scroller
+    if c then
+        self.scrolling = self:WantsScroller()
+        if self.scrolling then
+            c:SetFrameLevel(max(f:GetFrameLevel() - 1, 0))
+            c:Show()
+        elseif c:IsShown() then
+            c:Hide()
+        end
     end
 end
 
@@ -782,7 +814,7 @@ function W:OnUpdate(elapsed)
     px, py = px / es, py / es
     local dx, dy = px - cx, py - cy
     local dist = sqrt(dx * dx + dy * dy)
-    if self.modal ~= self:WantsModal() then self:UpdateHitRect() end
+    if self.modal ~= self:WantsModal() or self.scrolling ~= self:WantsScroller() then self:UpdateHitRect() end
     -- A wheel that opens with the cursor already away from its middle (pushed in from a screen edge,
     -- or shown in the middle of the screen / at a fixed spot) waits for the mouse to move a little
     -- before it highlights anything, so a quick tap never fires an emote nobody pointed at.
