@@ -740,11 +740,15 @@ function W:Release()
     if idx then self:Use(idx) end
 end
 
+-- The mouse wheel stops at the first and the last page: one flick too many must not throw you back to the
+-- other end. (The next / previous page keys still go round.)
 function W:OnWheel(d)
     if not ns.db.wheelScroll or self.editing then return end
     local dir = (d > 0) and -1 or 1
     if ns.db.invertScroll then dir = -dir end
-    self:SetPage(self.pageIndex + dir)
+    local n = #ns.db.pages
+    local i = min(max(self.pageIndex + dir, 1), n)
+    if i ~= self.pageIndex then self:SetPage(i) end
 end
 
 function W:OnUpdate(elapsed)
