@@ -792,13 +792,10 @@ function ns.PerformEmote(key, silent)
     local target = (ns.db.useTarget == "never") and "none" or nil
     local ok = false
     if C_ChatInfo and C_ChatInfo.PerformEmote then
-        local res
-        ok, res = pcall(C_ChatInfo.PerformEmote, e.token, target)
-        if ok and res == false then
-            -- the game itself refused (it returns false while emotes are restricted)
-            if not silent then ns.Print(e.label .. ": the game doesn't allow this emote right now.") end
-            return false
-        end
+        -- Its answer is not used. Some clients (Classic, Forever) answer false right after doing the emote, which
+        -- printed a refusal under every emote (1.2.3 to 1.2.10). When the game really refuses one it says so in chat
+        -- itself, and trying again another way would do the emote twice. Only an error falls through to the old ways.
+        ok = pcall(C_ChatInfo.PerformEmote, e.token, target)
     end
     if not ok and DoEmote then
         ok = pcall(DoEmote, e.token, target)
