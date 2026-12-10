@@ -10,6 +10,7 @@
 ## X-Curse-Project-ID: 1846425
 ## Category: Interface Enhancements
 
+# a change to this file on main starts the release (tests, CurseForge, GitHub release)
 Data.lua
 Core.lua
 UI.lua
