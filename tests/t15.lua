@@ -1,4 +1,4 @@
--- chat lines and emotes go through whatever the client really has; refusals are reported, bad saved data is survived
+-- chat lines and emotes go through whatever the client really has; the emote call's answer is not taken for a refusal, bad saved data is survived
 dofile("tests/mock.lua")
 SETUP_EMOTES({"huzzah"})
 -- an emote whose only matching command is its 8th alias (the game has no fixed number of aliases)
@@ -62,15 +62,24 @@ C_ChatInfo.InChatMessagingLockdown = function() error("secret") end
 assert(ns.ChatLocked() == false, "a failing check is not a lock")
 C_ChatInfo.InChatMessagingLockdown = nil
 
--- the game refuses an emote (returns false): no cooldown is started, the player is told, nothing else is tried
+-- the emote call answers false: some clients (Classic, Forever) do that even after doing the emote, so it is no
+-- refusal. Nothing is printed, nothing else is tried (that would do the emote twice) and the cooldown starts.
 local calls = 0
 C_ChatInfo.PerformEmote = function() calls = calls + 1 return false end
-DoEmote = function() error("must not be used after a refusal") end
+DoEmote = function() error("must not be used once the emote call ran") end
 wait(); c0 = #CHAT; SENT = {}
-assert(ns.PerformEmote("wave") == false and calls == 1 and #SENT == 0)
-assert(#CHAT == c0 + 1 and CHAT[#CHAT]:find("doesn't allow"), "refusal reported")
+assert(ns.PerformEmote("wave") == true and calls == 1 and #SENT == 0, "a false answer is not a refusal")
+assert(#CHAT == c0, "no refusal message after an emote that was done")
+assert(ns.PerformEmote("wave") == false and calls == 1, "the cooldown started")
+-- the emote call errors: the older function is used
+C_ChatInfo.PerformEmote = function() error("broken") end
+local old = 0
+DoEmote = function() old = old + 1 end
+wait(); SENT = {}
+assert(ns.PerformEmote("wave") == true and old == 1 and #SENT == 0, "falls back to DoEmote")
 C_ChatInfo.PerformEmote = function(tok, target) PERFORMED[#PERFORMED + 1] = { tok, target } return true end
-assert(ns.PerformEmote("wave") == true, "no cooldown after a refusal")
+wait()
+assert(ns.PerformEmote("wave") == true and old == 1, "a true answer is used as it is")
 -- no emote API at all: the typed command is used
 C_ChatInfo.PerformEmote = nil; DoEmote = nil
 wait(); SENT = {}

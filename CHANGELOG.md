@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.11
+
+- **No more "the game doesn't allow this emote right now" after an emote that worked.** On some clients (Classic, Forever) the game's emote call answers "no" even though it has just done the emote, so Aurelia printed a refusal under every emote. That answer is no longer trusted: the emote is done once, nothing is printed, and when the game really refuses an emote it says so in chat itself.
+
 ## 1.2.10
 
 - **The mouse wheel turns pages anywhere on the screen**, not only with the pointer over the wheel. A hold wheel (key held down) and a "keep the wheel open" wheel used to pass the mouse wheel to the game as soon as the pointer left the wheel, so the camera zoomed and the page did not change. While such a wheel is open, the mouse wheel now goes to the pages; clicks still go to the game as before. When "Mouse wheel changes pages" is off, the game keeps its mouse wheel.
