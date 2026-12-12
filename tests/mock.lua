@@ -232,7 +232,7 @@ function Obj:IsMouseOver() return false end
 
 function CreateFrame(kind, name, parent, template)
     assert(type(kind) == "string", "CreateFrame kind")
-    assert(template == nil or template == "SecureActionButtonTemplate", "template used: " .. tostring(template))
+    assert(template == nil or template == "SecureActionButtonTemplate" or template == "InsecureActionButtonTemplate", "template used: " .. tostring(template))
     local f = new(kind, parent or UIParent)
     f._template = template
     f._noParent = (parent == nil)

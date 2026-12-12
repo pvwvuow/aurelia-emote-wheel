@@ -2,9 +2,12 @@
 
 ## 1.2.12
 
-- **Emotes in battlegrounds and arenas, for every way of choosing one.** The game blocks an add-on's own emote call there. 1.2.11 fixed it only for a click on the icon; with the default "hold" wheel the emote is chosen by letting go of the key, which still called the blocked function, so nothing happened (and the "add-on action blocked" box could appear). Now, in a battleground or arena, letting go of the key over an emote keeps the wheel open with that emote lit, and one click on its icon does it as your own macro. A click beside the icon, `/aur do` and the "Perform now" buttons no longer call the blocked function either: they say in chat what to do instead of failing silently or printing a false "-> Wave".
-- If the game blocks an emote call in some other place, Aurelia learns it from the game's own "action blocked" message and behaves the same way there until the next loading screen.
-- New test `t25`: key release, click beside the icon, `/aur do`, page jumps, leaving the battleground, and the learned block.
+- **Emotes work in battlegrounds, arenas, and restricted chat (M+ / raid encounters).** Clicking an icon on the wheel runs the slot's slash command as a real player macro through Blizzard's `InsecureActionButtonTemplate`, with `useOnKeyDown = false` (so clicks are no longer swallowed on clients where `ActionButtonUseKeyDown` defaults to `1`) and `*type1`/`*macrotext1` (so clicking while holding Shift/Ctrl/Alt from a modified keybind also works).
+- **No combat taint or stuck wheel.** Using `InsecureActionButtonTemplate` instead of `SecureActionButtonTemplate` keeps the wheel itself unprotected, so opening, closing, moving, and hovering during combat never triggers `ADDON_ACTION_BLOCKED` or traps mouse clicks. Outside restricted zones, in-combat clicks fall back to the normal emote call.
+- **Hold-mode key release in restricted zones.** Letting go of the wheel key over an emote out of combat keeps the wheel open with that emote lit, and one click on its icon runs it. During combat in a restricted zone, the wheel closes cleanly with a short chat note instead of leaving a click-catcher up. Clicks beside the icon, `/aur do`, and the "Perform now" buttons no longer call the blocked API or print a false `-> Wave`.
+- **Automatic restriction detection.** Checks `C_ChatInfo.InChatMessagingLockdown()`, battleground/arena instance types, and learns from `ADDON_ACTION_BLOCKED` (including `UNKNOWN()` on 12.x) until the next loading screen.
+- **Move-wheel edit mode** disables slot macros so dragging or clicking an icon while repositioning the wheel cannot fire an emote.
+- Updated tests `t24` and `t25`.
 
 ## 1.2.11
 

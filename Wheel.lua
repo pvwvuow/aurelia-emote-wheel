@@ -54,13 +54,14 @@ function View:EnsureSlot(i)
     local s = self.slots[i]
     if s then return s end
     local v = self
-    -- the real wheel's slots are secure buttons: a click on the icon runs the slot's macro as
-    -- the player's own macro, which still works where the game blocks add-on emote calls
-    -- (battlegrounds and other chat-ruled places). Previews stay plain buttons.
+    -- InsecureActionButtonTemplate runs Blizzard's own SecureActionButton_OnClick (so a real click
+    -- on the icon executes the slot's macro untainted, even in battlegrounds and restricted chat),
+    -- without inheriting SecureFrameTemplate — so the wheel itself never becomes protected and can
+    -- still open, close, move and animate cleanly during combat without ADDON_ACTION_BLOCKED.
     if self.opts.preview then
         s = CreateFrame("Button", nil, self.frame)
     else
-        s = CreateFrame("Button", nil, self.frame, "SecureActionButtonTemplate")
+        s = CreateFrame("Button", nil, self.frame, "InsecureActionButtonTemplate")
     end
     s.index = i
     s.t = 0
@@ -87,8 +88,15 @@ function View:EnsureSlot(i)
     s.label:Hide()
     s:EnableMouse(true)
     if not self.opts.preview then
-        s:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        s:HookScript("PostClick", function(_, btn) if v.onSecureClick then v.onSecureClick(i, btn) end end)
+        -- Modern clients (Retail, Classic, Forever) default ActionButtonUseKeyDown to 1; without
+        -- useOnKeyDown = false, SecureActionButton_OnClick ignores LeftButtonUp and runs nothing.
+        -- Registering both up and down also covers any older client that ignores useOnKeyDown.
+        if s.SetAttribute and not InCombatLockdown() then s:SetAttribute("useOnKeyDown", false) end
+        s:RegisterForClicks("LeftButtonUp", "LeftButtonDown", "RightButtonUp", "RightButtonDown")
+        s:HookScript("PostClick", function(_, btn, down)
+            if down then return end
+            if v.onSecureClick then v.onSecureClick(i, btn) end
+        end)
     end
     if self.opts.preview then
         s:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -387,15 +395,23 @@ function View:Refresh()
     end
 
     local preview = self.opts.preview
+    local editing = not preview and ns.Wheel and ns.Wheel.editing
     local canSecure = not preview and not InCombatLockdown()
     for i = 1, ns.MAX_SLOTS do
         local s = self:EnsureSlot(i)
+        if not preview then
+            s:EnableMouse(not editing)
+        end
         if canSecure and s.SetAttribute then
-            local macro = (i <= n) and ns.SlotMacroText(page.slots[i]) or nil
-            s:SetAttribute("type1", macro and "macro" or nil)
-            s:SetAttribute("macrotext1", macro)
-            s:SetAttribute("type2", nil)
+            local macro = (not editing and i <= n) and ns.SlotMacroText(page.slots[i]) or nil
+            s:SetAttribute("useOnKeyDown", false)
+            -- "*type1" / "*macrotext1" match any modifier (e.g. clicking while still holding Shift/Alt
+            -- from a Shift-G or Alt-E wheel keybind).
+            s:SetAttribute("*type1", macro and "macro" or nil)
+            s:SetAttribute("*macrotext1", macro)
+            s:SetAttribute("*type2", nil)
             s.macroFor = macro and page.slots[i] or nil
+            s.macroText = macro
         end
         if i <= n then
             s.data = ns.ResolveSlot(page.slots[i])
@@ -743,7 +759,12 @@ function W:OnClick(btn)
     end
     local page = ns.db.pages[self.pageIndex]
     if self:NeedsIconClick(page and page.slots[idx]) then
-        ns.RestrictedHint("The game blocks add-on emotes here (battleground / arena): click right on the icon.")
+        if InCombatLockdown() then
+            ns.RestrictedHint()
+            self:Close()
+        else
+            ns.RestrictedHint("The game blocks add-on emotes here (battleground / arena): click right on the icon.")
+        end
         return
     end
     if self:Use(idx) then return end
@@ -768,8 +789,16 @@ function W:OnSlotClick(idx, btn)
     if btn ~= "LeftButton" then return end
     local page = ns.db.pages[self.pageIndex]
     local slot = page and page.slots[idx]
+    local macro = slot and ns.SlotMacroText(slot)
     local btnFrame = self.view.slots[idx]
-    if not slot or not ns.SlotMacroText(slot) or not btnFrame or btnFrame.macroFor ~= slot then
+    -- InsecureActionButtonTemplate skips its macro while InCombatLockdown() is true
+    local macroRan = (not InCombatLockdown()) and macro and btnFrame
+        and btnFrame.macroFor == slot and btnFrame.macroText == macro
+    if not macroRan then
+        if InCombatLockdown() and self:NeedsIconClick(slot) then
+            ns.RestrictedHint()
+            return
+        end
         if self:Use(idx) then return end
     else
         ns.PlaySound("select")
@@ -834,6 +863,13 @@ function W:Release()
         return
     end
     if self:NeedsIconClick(slot) then
+        if InCombatLockdown() then
+            -- during combat in a restricted place, even an icon click waits until combat ends;
+            -- close so we never leave a screen-wide click catcher up in the middle of a fight
+            self:Close()
+            ns.RestrictedHint()
+            return
+        end
         -- the key is up, but an emote cannot be done from a key release here: stay open as a click
         -- wheel with the slot still lit, and one click on its icon does it
         self.mode = "click"
