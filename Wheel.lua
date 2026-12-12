@@ -54,7 +54,14 @@ function View:EnsureSlot(i)
     local s = self.slots[i]
     if s then return s end
     local v = self
-    s = CreateFrame("Button", nil, self.frame)
+    -- the real wheel's slots are secure buttons: a click on the icon runs the slot's macro as
+    -- the player's own macro, which still works where the game blocks add-on emote calls
+    -- (battlegrounds and other chat-ruled places). Previews stay plain buttons.
+    if self.opts.preview then
+        s = CreateFrame("Button", nil, self.frame)
+    else
+        s = CreateFrame("Button", nil, self.frame, "SecureActionButtonTemplate")
+    end
     s.index = i
     s.t = 0
     s.light = s:CreateTexture(nil, "BACKGROUND")
@@ -78,7 +85,11 @@ function View:EnsureSlot(i)
     s.icon:SetPoint("CENTER")
     s.label = UI.Text(self.frame, "", 12, C.text, "LEFT")
     s.label:Hide()
-    s:EnableMouse(self.opts.preview and true or false)
+    s:EnableMouse(true)
+    if not self.opts.preview then
+        s:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        s:HookScript("PostClick", function(_, btn) if v.onSecureClick then v.onSecureClick(i, btn) end end)
+    end
     if self.opts.preview then
         s:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         s:SetScript("OnClick", function(_, btn) if v.onSlotClick then v.onSlotClick(i, btn) end end)
@@ -376,8 +387,16 @@ function View:Refresh()
     end
 
     local preview = self.opts.preview
+    local canSecure = not preview and not InCombatLockdown()
     for i = 1, ns.MAX_SLOTS do
         local s = self:EnsureSlot(i)
+        if canSecure and s.SetAttribute then
+            local macro = (i <= n) and ns.SlotMacroText(page.slots[i]) or nil
+            s:SetAttribute("type1", macro and "macro" or nil)
+            s:SetAttribute("macrotext1", macro)
+            s:SetAttribute("type2", nil)
+            s.macroFor = macro and page.slots[i] or nil
+        end
         if i <= n then
             s.data = ns.ResolveSlot(page.slots[i])
             s.icon:SetTexture(s.data.icon)
@@ -470,6 +489,7 @@ function W:Init()
     self.frame = f
     self.view = ns.NewWheelView(f, {})
     self.view.frame:SetPoint("CENTER", f, "CENTER")
+    self.view.onSecureClick = function(idx, btn) W:OnSlotClick(idx, btn) end
 
     f:SetScript("OnUpdate", function(_, elapsed) W:OnUpdate(elapsed) end)
     f:SetScript("OnMouseUp", function(_, btn) W:OnClick(btn) end)
@@ -499,6 +519,11 @@ function W:Init()
     end)
     ns.On("COMBAT_START", function()
         if W.isOpen and not ns.db.combat then W:Close() end
+    end)
+    -- secure slot macros cannot be re-pointed during combat (a page changed mid-fight leaves
+    -- them on the old page); put them back in step with the icons when the fight ends
+    ns.On("COMBAT_END", function()
+        if W.isOpen and W.view then W.view:Refresh() end
     end)
     -- an open wheel follows option changes right away (e.g. "Try the real wheel now")
     local function live()
@@ -710,6 +735,34 @@ function W:OnClick(btn)
         return
     end
     if self:Use(idx) then return end
+    if self.mode == "click" and ns.db.keepOpen then return end
+    self:Close()
+end
+
+-- a click on a slot icon itself: the secure button has already run the slot's macro (that is
+-- what makes emotes work in a battleground), so this only does the bookkeeping around it.
+-- Slots without a macro (page jumps, empty, unavailable emotes) and macros that could not be
+-- re-pointed during combat fall back to the normal path.
+function W:OnSlotClick(idx, btn)
+    if not self.isOpen then return end
+    if self.editing then
+        if btn == "RightButton" then self:FinishEdit() end
+        return
+    end
+    if btn == "RightButton" then
+        self:Close()
+        return
+    end
+    if btn ~= "LeftButton" then return end
+    local page = ns.db.pages[self.pageIndex]
+    local slot = page and page.slots[idx]
+    local btnFrame = self.view.slots[idx]
+    if not slot or not ns.SlotMacroText(slot) or not btnFrame or btnFrame.macroFor ~= slot then
+        if self:Use(idx) then return end
+    else
+        ns.PlaySound("select")
+        if ns.db.feedback then ns.Print("-> " .. ns.ResolveSlot(slot).label) end
+    end
     if self.mode == "click" and ns.db.keepOpen then return end
     self:Close()
 end

@@ -879,6 +879,29 @@ function ns.ExecuteSlot(slot)
     return false
 end
 
+-- The macro text a slot runs as, for the wheel's secure slot buttons. In a battleground (and
+-- other places with chat rules) the game protects the emote call itself: an add-on calling
+-- PerformEmote/DoEmote there is blocked (ADDON_ACTION_BLOCKED) and the emote silently does
+-- nothing. A secure button clicked by the player runs its macro as the player's own macro,
+-- which the game allows there. Page jumps and empty slots have no macro.
+function ns.SlotMacroText(slot)
+    local data = ns.ResolveSlot(slot)
+    if data.kind == "emote" then
+        if data.avail and data.emote then return data.emote.slash end
+        return nil
+    elseif data.kind == "custom" and type(slot.cmd) == "string" then
+        local out = {}
+        for raw in slot.cmd:gmatch("[^\r\n]+") do
+            local line = ns.Trim(raw)
+            if line ~= "" then
+                out[#out + 1] = (line:sub(1, 1) == "/") and line or ("/s " .. line)
+            end
+        end
+        if #out > 0 then return table.concat(out, "\n") end
+    end
+    return nil
+end
+
 ------------------------------------------------------------------------
 -- page helpers
 ------------------------------------------------------------------------

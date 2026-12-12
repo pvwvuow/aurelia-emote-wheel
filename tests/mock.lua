@@ -143,6 +143,9 @@ function Obj:HookScript(name, fn)
     table.insert(self._hooks[name], fn)
 end
 function Obj:HasScript() return true end
+function Obj:SetAttribute(k, v) self._attrs = self._attrs or {}; self._attrs[k] = v end
+function Obj:GetAttribute(k) return self._attrs and self._attrs[k] end
+function Obj:RegisterForClicks(...) self._clicks = { ... } end
 function Obj:RegisterEvent(e) self._events = self._events or {}; self._events[e] = true end
 function Obj:UnregisterEvent(e) if self._events then self._events[e] = nil end end
 
@@ -229,8 +232,9 @@ function Obj:IsMouseOver() return false end
 
 function CreateFrame(kind, name, parent, template)
     assert(type(kind) == "string", "CreateFrame kind")
-    assert(template == nil, "template used: " .. tostring(template))
+    assert(template == nil or template == "SecureActionButtonTemplate", "template used: " .. tostring(template))
     local f = new(kind, parent or UIParent)
+    f._template = template
     f._noParent = (parent == nil)
     f._name = name
     f._shown = true
