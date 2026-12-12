@@ -776,6 +776,29 @@ function ns.ChatLocked()
     return ok and locked or false
 end
 
+-- Places where the game blocks an add-on's own emote call (battlegrounds and arenas; in Midnight
+-- C_ChatInfo.PerformEmote is a restricted function). There the only thing that works is a click the
+-- player makes on a secure button (see Wheel.lua), which runs the emote as the player's own macro.
+-- Besides the places we know, the first ADDON_ACTION_BLOCKED for an emote call teaches us the
+-- current place is one too (it is forgotten again on the next loading screen).
+function ns.EmoteRestricted()
+    if ns.emoteBlocked then return true end
+    if IsInInstance then
+        local ok, inInstance, kind = pcall(IsInInstance)
+        if ok and inInstance and (kind == "pvp" or kind == "arena") then return true end
+    end
+    return false
+end
+
+-- says (at most every few seconds) why nothing happened, instead of failing in silence
+local lastHint = -100
+function ns.RestrictedHint(text)
+    local now = GetTime()
+    if now - lastHint < 3 then return end
+    lastHint = now
+    ns.Print(text or "The game doesn't let add-ons do emotes here (battleground / arena). Click the icon on the wheel, or type the emote yourself, like /dance.")
+end
+
 local lastEmote = 0
 function ns.PerformEmote(key, silent)
     local e = ns.emoteByKey[key]
@@ -785,6 +808,12 @@ function ns.PerformEmote(key, silent)
     end
     if not e.avail then
         if not silent then ns.Print(e.label .. " isn't available in this game version.") end
+        return false
+    end
+    if ns.EmoteRestricted() then
+        -- calling it here is blocked by the game (and shows its "add-on action blocked" box), so
+        -- do not call it, and do not pretend that the emote was done
+        if not silent then ns.RestrictedHint() end
         return false
     end
     local now = GetTime()
@@ -918,7 +947,9 @@ boot:RegisterEvent("PLAYER_LOGIN")
 boot:RegisterEvent("PLAYER_REGEN_DISABLED")
 boot:RegisterEvent("PLAYER_REGEN_ENABLED")
 pcall(boot.RegisterEvent, boot, "PLAYER_LOGOUT")
-boot:SetScript("OnEvent", function(_, event, arg1)
+pcall(boot.RegisterEvent, boot, "ADDON_ACTION_BLOCKED")
+pcall(boot.RegisterEvent, boot, "PLAYER_ENTERING_WORLD")
+boot:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "ADDON_LOADED" then
         if arg1 ~= ADDON then return end
         ns.InitDB()
@@ -933,6 +964,11 @@ boot:SetScript("OnEvent", function(_, event, arg1)
         -- "Delete ALL Aurelia data" empties AureliaDB; the old name's copy goes too, or it would be taken over again
         if AureliaDB == nil then GobsmackDB = nil end
         ns.CleanSaved()
+    elseif event == "ADDON_ACTION_BLOCKED" then
+        -- the game refused one of our emote calls: this place does not allow them
+        if arg1 == ADDON and type(arg2) == "string" and arg2:find("Emote") then ns.emoteBlocked = true end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        ns.emoteBlocked = nil
     elseif event == "PLAYER_REGEN_DISABLED" then
         ns.Fire("COMBAT_START")
     elseif event == "PLAYER_REGEN_ENABLED" then

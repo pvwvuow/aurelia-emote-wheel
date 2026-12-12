@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.12
+
+- **Emotes in battlegrounds and arenas, for every way of choosing one.** The game blocks an add-on's own emote call there. 1.2.11 fixed it only for a click on the icon; with the default "hold" wheel the emote is chosen by letting go of the key, which still called the blocked function, so nothing happened (and the "add-on action blocked" box could appear). Now, in a battleground or arena, letting go of the key over an emote keeps the wheel open with that emote lit, and one click on its icon does it as your own macro. A click beside the icon, `/aur do` and the "Perform now" buttons no longer call the blocked function either: they say in chat what to do instead of failing silently or printing a false "-> Wave".
+- If the game blocks an emote call in some other place, Aurelia learns it from the game's own "action blocked" message and behaves the same way there until the next loading screen.
+- New test `t25`: key release, click beside the icon, `/aur do`, page jumps, leaving the battleground, and the learned block.
+
 ## 1.2.11
 
 - **No more "the game doesn't allow this emote right now" after an emote that worked.** On some clients (Classic, Forever) the game's emote call answers "no" even though it has just done the emote, so Aurelia printed a refusal under every emote. That answer is no longer trusted: the emote is done once, nothing is printed, and when the game really refuses an emote it says so in chat itself.

@@ -706,6 +706,13 @@ function W:ChangePage(delta)
     end
 end
 
+-- In a battleground / arena the game blocks an add-on's own emote call, so a slot that has a macro
+-- can only be used by a real click on its icon (the secure button runs it as the player's macro).
+-- A key release or a click beside the icon cannot do that, so the wheel waits for the click.
+function W:NeedsIconClick(slot)
+    return slot ~= nil and ns.EmoteRestricted() and ns.SlotMacroText(slot) ~= nil
+end
+
 function W:Use(idx)
     local page = ns.db.pages[self.pageIndex]
     local slot = page and page.slots[idx]
@@ -732,6 +739,11 @@ function W:OnClick(btn)
     local idx = self.view.hover
     if not idx then
         if self.mode == "click" then self:Close() end
+        return
+    end
+    local page = ns.db.pages[self.pageIndex]
+    if self:NeedsIconClick(page and page.slots[idx]) then
+        ns.RestrictedHint("The game blocks add-on emotes here (battleground / arena): click right on the icon.")
         return
     end
     if self:Use(idx) then return end
@@ -819,6 +831,14 @@ function W:Release()
         self.mode = "click"
         self:Use(idx)
         self:UpdateHitRect()
+        return
+    end
+    if self:NeedsIconClick(slot) then
+        -- the key is up, but an emote cannot be done from a key release here: stay open as a click
+        -- wheel with the slot still lit, and one click on its icon does it
+        self.mode = "click"
+        self:UpdateHitRect()
+        ns.RestrictedHint("The game blocks add-on emotes here (battleground / arena): click the icon to use it.")
         return
     end
     self:Close()
