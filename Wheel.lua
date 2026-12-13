@@ -459,6 +459,8 @@ function View:Refresh()
 
     self:Place(self.progress)
     self:UpdateCenter()
+    -- keep the pre-armed secure overlay (combat/BG icon clicks) in step, out of combat only
+    if not preview and ns.Wheel and ns.Wheel.SyncSecure then ns.Wheel:SyncSecure() end
 end
 
 function View:SetPage(i)
@@ -539,8 +541,11 @@ function W:Init()
     -- secure slot macros cannot be re-pointed during combat (a page changed mid-fight leaves
     -- them on the old page); put them back in step with the icons when the fight ends
     ns.On("COMBAT_END", function()
+        if W.secureDirty then W:InstallSecureBindings() end
+        W:SyncSecure()
         if W.isOpen and W.view then W.view:Refresh() end
     end)
+    W:InitSecure()
     -- an open wheel follows option changes right away (e.g. "Try the real wheel now")
     local function live()
         if not W.isOpen or W.editing then return end
@@ -576,6 +581,7 @@ function W:OnHide()
         ns.Fire("WHEEL_EDIT_DONE")
     end
     self:UpdateHitRect()
+    if not InCombatLockdown() then W:HideSecure() end
     if was then
         ns.PlaySound("close")
         ns.Fire("WHEEL_CLOSED")
@@ -679,6 +685,10 @@ function W:Open(mode, startPage, opener)
     self.armed = nil
     self.isOpen = true
     self:UpdateHitRect()
+    if not InCombatLockdown() then
+        self:SyncSecure()
+        self:ShowSecureAtWheel()
+    end
     self.frame:Show()
     ns.PlaySound("open")
     ns.Fire("WHEEL_OPENED")
@@ -694,6 +704,12 @@ function W:Toggle(mode, opener)
 end
 
 function W:SetPage(i)
+    if InCombatLockdown() then
+        -- secure slot macros are baked out of combat; changing page mid-fight would
+        -- leave the icons pointing at one page and the macros at another
+        ns.Print("Aurelia: pages cannot change during combat (the secure emote buttons are set before the fight).")
+        return
+    end
     local db = ns.db
     local n = #db.pages
     i = ((floor(i) - 1) % n) + 1
@@ -706,6 +722,10 @@ function W:SetPage(i)
 end
 
 function W:ChangePage(delta)
+    if InCombatLockdown() then
+        ns.Print("Aurelia: pages cannot change during combat (the secure emote buttons are set before the fight).")
+        return
+    end
     local db = ns.db
     if not db then return end
     if self.isOpen then
@@ -718,6 +738,7 @@ function W:ChangePage(delta)
         local i = ((cur + delta - 1) % n) + 1
         db.lastPage = i
         self.startPage = i
+        self:SyncSecure()
         ns.Print("Wheel page: " .. db.pages[i].name .. " (" .. i .. "/" .. n .. ")")
     end
 end
@@ -759,7 +780,7 @@ function W:OnClick(btn)
     end
     local page = ns.db.pages[self.pageIndex]
     if self:NeedsIconClick(page and page.slots[idx]) then
-        if InCombatLockdown() then
+        if InCombatLockdown() and not self:SecureArmed() then
             ns.RestrictedHint()
             self:Close()
         else
@@ -796,6 +817,8 @@ function W:OnSlotClick(idx, btn)
         and btnFrame.macroFor == slot and btnFrame.macroText == macro
     if not macroRan then
         if InCombatLockdown() and self:NeedsIconClick(slot) then
+            -- the secure overlay sits over the icon and runs the macro in combat;
+            -- reaching here means it was not armed, so do not pretend it worked
             ns.RestrictedHint()
             return
         end
@@ -863,9 +886,7 @@ function W:Release()
         return
     end
     if self:NeedsIconClick(slot) then
-        if InCombatLockdown() then
-            -- during combat in a restricted place, even an icon click waits until combat ends;
-            -- close so we never leave a screen-wide click catcher up in the middle of a fight
+        if InCombatLockdown() and not self:SecureArmed() then
             self:Close()
             ns.RestrictedHint()
             return
@@ -983,3 +1004,309 @@ end
 ns.On("PROFILE_CHANGED", function()
     if W.view and W.isOpen then W:Close() end
 end)
+
+
+------------------------------------------------------------------------
+-- Secure overlay: the OPie/Charades pattern for emotes in combat and in
+-- battlegrounds. InsecureActionButtonTemplate (the visible slots above)
+-- skips its macro during InCombatLockdown(), and PerformEmote is blocked
+-- in restricted chat, so neither can fire mid-fight in a battleground.
+-- What does work, and what other radial addons use, is a set of
+-- SecureActionButtonTemplate buttons created and configured OUT of
+-- combat (macrotext baked in), shown/hidden in combat only by
+-- SecureHandler snippets triggered by the player's own key press, and
+-- clicked by the player: one hardware click, one emote macro, exactly
+-- like a hand-made macro on an action bar. No automation, no insecure
+-- call into protected code.
+--
+-- The overlay buttons are invisible (alpha 0) and sit exactly over the
+-- wheel icons. The wheel key is routed through an override click
+-- binding to a SecureHandlerClickTemplate toggle: its snippet shows or
+-- hides the overlay (allowed in combat because it runs in Blizzard's
+-- restricted environment), and its PostClick runs the normal insecure
+-- binding logic that opens/closes the visible wheel.
+------------------------------------------------------------------------
+
+local SECURE_TOGGLE_SNIPPET = [=[
+    local wheel = self:GetFrameRef("wheel")
+    local backdrop = self:GetFrameRef("backdrop")
+    local ui = self:GetFrameRef("ui")
+    if down then
+        if self:GetAttribute("aurOpen") then
+            wheel:Hide()
+            backdrop:Hide()
+            self:SetAttribute("aurOpen", nil)
+        else
+            local pos = self:GetAttribute("aurPos")
+            wheel:ClearAllPoints()
+            if pos == "cursor" then
+                local x, y = ui:GetMousePosition()
+                local sc = wheel:GetScale()
+                if x and y and sc and sc > 0 then
+                    wheel:SetPoint("CENTER", ui, "BOTTOMLEFT", x / sc, y / sc)
+                else
+                    wheel:SetPoint("CENTER", ui, "CENTER", 0, 0)
+                end
+            elseif pos == "fixed" then
+                wheel:SetPoint("CENTER", ui, "CENTER",
+                    self:GetAttribute("aurFixedX") or 0, self:GetAttribute("aurFixedY") or 0)
+            else
+                wheel:SetPoint("CENTER", ui, "CENTER", 0, 0)
+            end
+            wheel:Show()
+            if self:GetAttribute("aurModal") then backdrop:Show() end
+            self:SetAttribute("aurOpen", true)
+        end
+    else
+        -- key released: in hold mode the release normally chooses and
+        -- closes, so hide the overlay too -- unless this is a restricted
+        -- place (battleground/arena), where the wheel stays open and the
+        -- player clicks the icon, so the overlay must stay up
+        if self:GetAttribute("aurHold") and not self:GetAttribute("aurStayOnUp")
+            and self:GetAttribute("aurOpen") then
+            wheel:Hide()
+            backdrop:Hide()
+            self:SetAttribute("aurOpen", nil)
+        end
+    end
+]=]
+
+local SECURE_SLOT_SNIPPET = [=[
+    if not down then
+        local toggle = self:GetFrameRef("toggle")
+        if button == "RightButton" or not toggle:GetAttribute("aurKeepOpen") then
+            self:GetFrameRef("wheel"):Hide()
+            self:GetFrameRef("backdrop"):Hide()
+            toggle:SetAttribute("aurOpen", nil)
+        end
+    end
+]=]
+
+local SECURE_BACKDROP_SNIPPET = [=[
+    if not down then
+        local toggle = self:GetFrameRef("toggle")
+        if button == "RightButton" or not toggle:GetAttribute("aurStayOnUp") then
+            self:GetFrameRef("wheel"):Hide()
+            self:Hide()
+            toggle:SetAttribute("aurOpen", nil)
+        end
+    end
+]=]
+
+function W:SecureArmed()
+    return self.secureWheel ~= nil and self.secureWheel:IsShown()
+end
+
+function W:InitSecure()
+    if self.secureWheel then return end
+    if not CreateFrame then return end
+    local ok, container = pcall(CreateFrame, "Frame", "AureliaSecureWheel", UIParent, "SecureHandlerBaseTemplate")
+    if not ok or not container then return end
+    container:SetFrameStrata("FULLSCREEN_DIALOG")
+    container:SetFrameLevel((self.frame and self.frame:GetFrameLevel() or 1) + 20)
+    container:SetPoint("CENTER")
+    container:EnableMouse(false)
+    container:Hide()
+    self.secureWheel = container
+    self.secureSlots = {}
+
+    local backdrop = CreateFrame("Button", "AureliaSecureBackdrop", UIParent, "SecureHandlerClickTemplate")
+    backdrop:SetFrameStrata("FULLSCREEN_DIALOG")
+    backdrop:SetFrameLevel((self.frame and self.frame:GetFrameLevel() or 1) + 10)
+    backdrop:SetAllPoints(UIParent)
+    backdrop:SetAlpha(0)
+    backdrop:RegisterForClicks("LeftButtonUp", "LeftButtonDown", "RightButtonUp", "RightButtonDown")
+    backdrop:Hide()
+    self.secureBackdrop = backdrop
+
+    local toggle = CreateFrame("Button", "AureliaSecureToggle", UIParent, "SecureHandlerClickTemplate")
+    toggle:SetSize(1, 1)
+    toggle:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
+    toggle:SetAlpha(0)
+    toggle:EnableMouse(false)
+    toggle:RegisterForClicks("AnyDown", "AnyUp")
+    self.secureToggle = toggle
+
+    toggle:SetFrameRef("wheel", container)
+    toggle:SetFrameRef("backdrop", backdrop)
+    toggle:SetFrameRef("ui", UIParent)
+    toggle:SetAttribute("_onclick", SECURE_TOGGLE_SNIPPET)
+    toggle:HookScript("PostClick", function(_, _, down)
+        if Aurelia_Binding then Aurelia_Binding("WHEEL", down and "down" or "up") end
+    end)
+
+    backdrop:SetFrameRef("wheel", container)
+    backdrop:SetFrameRef("toggle", toggle)
+    backdrop:SetAttribute("_onclick", SECURE_BACKDROP_SNIPPET)
+    backdrop:HookScript("PostClick", function(_, btn, down)
+        if not down then W:OnClick(btn) end
+    end)
+
+    for i = 1, ns.MAX_SLOTS do
+        local b = CreateFrame("Button", "AureliaSecureSlot" .. i, container,
+            "SecureActionButtonTemplate")
+        b:SetAlpha(0)
+        b:RegisterForClicks("LeftButtonUp", "LeftButtonDown", "RightButtonUp", "RightButtonDown")
+        b:SetFrameRef("wheel", container)
+        b:SetFrameRef("backdrop", backdrop)
+        b:SetFrameRef("toggle", toggle)
+        -- PostClick wrap: the snippet runs after the macro, so hiding the
+        -- overlay can never swallow the emote it was clicked for
+        if SecureHandlerWrapScript then
+            SecureHandlerWrapScript(b, "PostClick", b, SECURE_SLOT_SNIPPET)
+        end
+        local idx = i
+        b:HookScript("PostClick", function(_, btn, down)
+            if not down then W:OnSecureSlotClick(idx, btn) end
+        end)
+        self.secureSlots[i] = b
+    end
+
+    -- resync baked attributes/bindings when the world or bindings change
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("UPDATE_BINDINGS")
+    pcall(ev.RegisterEvent, ev, "PLAYER_ENTERING_WORLD")
+    pcall(ev.RegisterEvent, ev, "ZONE_CHANGED_NEW_AREA")
+    ev:SetScript("OnEvent", function(_, event)
+        if InCombatLockdown() then
+            W.secureDirty = true
+            return
+        end
+        if event == "UPDATE_BINDINGS" then W:InstallSecureBindings() end
+        W:SyncSecure()
+    end)
+    self.secureEvents = ev
+
+    self:InstallSecureBindings()
+    self:SyncSecure()
+end
+
+-- Route the wheel key through the secure toggle so its snippet can
+-- show/hide the overlay in combat. PostClick keeps the old behaviour.
+function W:InstallSecureBindings()
+    local toggle = self.secureToggle
+    if not toggle or InCombatLockdown() then
+        self.secureDirty = true
+        return
+    end
+    self.secureDirty = nil
+    if ClearOverrideBindings then ClearOverrideBindings(toggle) end
+    if not (GetBindingKey and SetOverrideBindingClick) then return end
+    for _, key in ipairs({ GetBindingKey("AURELIA_WHEEL") }) do
+        if type(key) == "string" and key ~= "" then
+            pcall(SetOverrideBindingClick, toggle, true, key, "AureliaSecureToggle", "LeftButton")
+        end
+    end
+end
+
+-- Bake everything the secure overlay needs. Out of combat only: secure
+-- attributes, positions and sizes cannot change during lockdown.
+function W:SyncSecure()
+    local container = self.secureWheel
+    if not container or InCombatLockdown() or not ns.db then return end
+    local db = ns.db
+    local L = db.look
+    local idx = self.isOpen and self.pageIndex or self.startPage
+        or (db.rememberPage and db.lastPage) or 1
+    local page = db.pages[idx] or db.pages[1]
+    if not page then return end
+    self.securePage = idx
+    local size = self.view and self.view.size or (2 * (L.radius + L.slotSize))
+    container:SetSize(size, size)
+    container:SetScale(L.scale or 1)
+    local editing = self.editing
+    for i = 1, ns.MAX_SLOTS do
+        local b = self.secureSlots[i]
+        local slot = (i <= page.n) and page.slots[i] or nil
+        local macro = (slot and not editing) and ns.SlotMacroText(slot) or nil
+        b:SetSize(L.slotSize, L.slotSize)
+        b:ClearAllPoints()
+        if slot then
+            local a = rad(ns.SlotAngle(i, page.n))
+            b:SetPoint("CENTER", container, "CENTER", cos(a) * L.radius, sin(a) * L.radius)
+            b:Show()
+        else
+            b:SetPoint("CENTER", container, "CENTER", 0, 0)
+            b:Hide()
+        end
+        b:SetAttribute("useOnKeyDown", false)
+        b:SetAttribute("*type1", macro and "macro" or nil)
+        b:SetAttribute("*macrotext1", macro)
+        b:SetAttribute("*type2", nil)
+        b.macroFor = macro and slot or nil
+        b.macroText = macro
+    end
+    local toggle = self.secureToggle
+    if toggle then
+        toggle:SetAttribute("aurHold", db.mode == "hold" or nil)
+        toggle:SetAttribute("aurKeepOpen", (db.mode == "click" and db.keepOpen) or nil)
+        toggle:SetAttribute("aurModal",
+            (db.mode == "click" and not db.keepOpen) or nil)
+        -- restricted place: hold-release must keep the wheel (and overlay)
+        -- open so the player can click the icon, in or out of combat
+        toggle:SetAttribute("aurStayOnUp", ns.EmoteRestricted() or nil)
+        toggle:SetAttribute("aurPos", db.position.mode)
+        local s = L.scale or 1
+        toggle:SetAttribute("aurFixedX", (db.position.x or 0) / s)
+        toggle:SetAttribute("aurFixedY", (db.position.y or 0) / s)
+    end
+end
+
+function W:ShowSecureAtWheel()
+    local container = self.secureWheel
+    if not container or InCombatLockdown() or self.editing then return end
+    local cx, cy = self.frame:GetCenter()
+    if cx and cy then
+        local s = container:GetScale() or 1
+        container:ClearAllPoints()
+        container:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx / s, cy / s)
+    end
+    container:Show()
+    if self.secureToggle then
+        self.secureToggle:SetAttribute("aurOpen", true)
+        if self.secureToggle:GetAttribute("aurModal") and self.secureBackdrop then
+            self.secureBackdrop:Show()
+        end
+    end
+end
+
+function W:HideSecure()
+    if InCombatLockdown() then return end
+    if self.secureWheel then self.secureWheel:Hide() end
+    if self.secureBackdrop then self.secureBackdrop:Hide() end
+    if self.secureToggle then self.secureToggle:SetAttribute("aurOpen", nil) end
+end
+
+-- A click on the invisible secure button over an icon. Unlike the
+-- insecure slot, its macro runs in combat and in battlegrounds, so this
+-- is only bookkeeping around an emote the game already performed.
+function W:OnSecureSlotClick(idx, btn)
+    if not self.isOpen then return end
+    if self.editing then
+        if btn == "RightButton" then self:FinishEdit() end
+        return
+    end
+    if btn == "RightButton" then
+        self:Close()
+        return
+    end
+    if btn ~= "LeftButton" then return end
+    local page = ns.db.pages[self.pageIndex]
+    local slot = page and page.slots[idx]
+    local macro = slot and ns.SlotMacroText(slot)
+    local b = self.secureSlots and self.secureSlots[idx]
+    local macroRan = macro and b and b.macroFor == slot and b.macroText == macro
+        and self.securePage == self.pageIndex
+    if not macroRan then
+        if InCombatLockdown() and self:NeedsIconClick(slot) then
+            ns.RestrictedHint()
+            return
+        end
+        if self:Use(idx) then return end
+    else
+        ns.PlaySound("select")
+        if ns.db.feedback then ns.Print("-> " .. ns.ResolveSlot(slot).label) end
+    end
+    if self.mode == "click" and ns.db.keepOpen then return end
+    self:Close()
+end

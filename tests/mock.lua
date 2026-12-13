@@ -146,6 +146,8 @@ function Obj:HasScript() return true end
 function Obj:SetAttribute(k, v) self._attrs = self._attrs or {}; self._attrs[k] = v end
 function Obj:GetAttribute(k) return self._attrs and self._attrs[k] end
 function Obj:RegisterForClicks(...) self._clicks = { ... } end
+function Obj:SetFrameRef(k, v) self._refs = self._refs or {}; self._refs[k] = v end
+function Obj:GetFrameRef(k) return self._refs and self._refs[k] end
 function Obj:RegisterEvent(e) self._events = self._events or {}; self._events[e] = true end
 function Obj:UnregisterEvent(e) if self._events then self._events[e] = nil end end
 
@@ -232,7 +234,9 @@ function Obj:IsMouseOver() return false end
 
 function CreateFrame(kind, name, parent, template)
     assert(type(kind) == "string", "CreateFrame kind")
-    assert(template == nil or template == "SecureActionButtonTemplate" or template == "InsecureActionButtonTemplate", "template used: " .. tostring(template))
+    assert(template == nil or template == "SecureActionButtonTemplate" or template == "InsecureActionButtonTemplate"
+        or template == "SecureHandlerBaseTemplate" or template == "SecureHandlerClickTemplate"
+        or template == "SecureActionButtonTemplate,SecureHandlerClickTemplate", "template used: " .. tostring(template))
     local f = new(kind, parent or UIParent)
     f._template = template
     f._noParent = (parent == nil)
@@ -333,6 +337,18 @@ function SetBinding(key, action)
     return true
 end
 function GetCurrentBindingSet() return 1 end
+WRAPPED_SCRIPTS = {}
+function SecureHandlerWrapScript(frame, script, owner, snippet)
+    WRAPPED_SCRIPTS[#WRAPPED_SCRIPTS + 1] = { frame = frame, script = script, snippet = snippet }
+end
+OVERRIDE_BINDINGS = {}
+function SetOverrideBindingClick(owner, priority, key, button, mouse)
+    OVERRIDE_BINDINGS[key] = { owner = owner, button = button, mouse = mouse }
+    return true
+end
+function ClearOverrideBindings(owner)
+    for k, v in pairs(OVERRIDE_BINDINGS) do if v.owner == owner then OVERRIDE_BINDINGS[k] = nil end end
+end
 function SaveBindings() SAVED_BINDINGS = (SAVED_BINDINGS or 0) + 1 end
 function GetMinimapShape() return "ROUND" end
 

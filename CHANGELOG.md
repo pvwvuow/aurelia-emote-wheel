@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.13
+
+- **Emotes now fire mid-combat in battlegrounds and arenas.** A pre-armed secure overlay (the pattern OPie and Charades use) sits invisibly over the wheel icons: `SecureActionButtonTemplate` buttons created and configured out of combat with each slot's macro baked in, shown and hidden in combat only by a `SecureHandler` snippet on your own wheel key press. Clicking an icon runs its emote as your own macro, in combat and in restricted chat, one click per emote. Hold mode in a battleground keeps the wheel open on key release so you click the icon; click mode works the same as before.
+- **Pages cannot change during combat**, because secure macros are set before the fight and a page change mid-fight would leave icons and macros pointing at different pages.
+- Close the wheel in combat with the wheel key, an icon click, or right-click. Esc in combat can leave the invisible overlay armed until combat ends or you open the wheel again out of combat.
+
 ## 1.2.12
 
 - **Emotes work in battlegrounds, arenas, and restricted chat (M+ / raid encounters).** Clicking an icon on the wheel runs the slot's slash command as a real player macro through Blizzard's `InsecureActionButtonTemplate`, with `useOnKeyDown = false` (so clicks are no longer swallowed on clients where `ActionButtonUseKeyDown` defaults to `1`) and `*type1`/`*macrotext1` (so clicking while holding Shift/Ctrl/Alt from a modified keybind also works).

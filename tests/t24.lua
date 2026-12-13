@@ -66,12 +66,13 @@ assert(not W.isOpen, "closes after in-combat click")
 
 Aurelia_Binding("WHEEL", "down")
 assert(W.isOpen)
+local pageBefore = W.pageIndex
 W:SetPage(1)
-assert(W.view.slots[1].macroFor ~= db.pages[1].slots[1], "macro not re-pointed in combat")
+assert(W.pageIndex == pageBefore, "page cannot change in combat (secure macros are baked before the fight)")
 before = #PERFORMED
 NOW = NOW + 1
 W.view.slots[1]:_fire("PostClick", "LeftButton", false)
-assert(#PERFORMED == before + 1, "stale macro falls back to the emote call")
+assert(#PERFORMED == before + 1, "in-combat click falls back to the emote call")
 IN_COMBAT = false
 ASSERT_NO_ERRORS("combat fallback")
 
