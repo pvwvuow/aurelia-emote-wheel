@@ -20,6 +20,11 @@ for _, w in ipairs(WRAPPED_SCRIPTS) do if w.frame == b1 and w.script == "PostCli
 assert(wrapped, "secure slot hides overlay from a PostClick wrap, after its macro")
 assert(type(W.secureToggle:GetAttribute("_onclick")) == "string", "toggle has show/hide snippet")
 assert(W.secureToggle:GetFrameRef("wheel") == W.secureWheel, "toggle snippet can reach overlay")
+-- regression: snippet mouse position must come from a protected frame, never
+-- UIParent (restricted handles cannot call GetMousePosition on non-protected
+-- frames; that error aborted the click and the wheel key did nothing)
+assert(W.secureAnchor and W.secureAnchor._template == "SecureHandlerBaseTemplate", "secure anchor is protected")
+assert(W.secureToggle:GetFrameRef("ui") == W.secureAnchor, "snippet ui ref is the protected anchor, not UIParent")
 
 -- wheel key is routed through the secure toggle when bound
 SetBinding("G", "AURELIA_WHEEL")

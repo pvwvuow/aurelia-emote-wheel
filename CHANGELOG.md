@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.14
+
+- **Fixed the wheel key doing nothing (1.2.13 regression).** The secure toggle snippet read the mouse position from UIParent, a non-protected frame; restricted snippets may only call a few methods on those, so the snippet errored, the click aborted before the visible wheel could open, and the shortcut appeared dead in the default cursor position mode. The snippet now uses a protected full-screen secure anchor for mouse position and placement.
+
 ## 1.2.13
 
 - **Emotes now fire mid-combat in battlegrounds and arenas.** A pre-armed secure overlay (the pattern OPie and Charades use) sits invisibly over the wheel icons: `SecureActionButtonTemplate` buttons created and configured out of combat with each slot's macro baked in, shown and hidden in combat only by a `SecureHandler` snippet on your own wheel key press. Clicking an icon runs its emote as your own macro, in combat and in restricted chat, one click per emote. Hold mode in a battleground keeps the wheel open on key release so you click the icon; click mode works the same as before.

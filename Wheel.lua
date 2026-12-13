@@ -1119,17 +1119,32 @@ function W:InitSecure()
     backdrop:Hide()
     self.secureBackdrop = backdrop
 
+    -- Protected full-screen anchor for the snippet's mouse position. The
+    -- snippet must not call GetMousePosition (or SetPoint against) UIParent:
+    -- restricted frame handles only allow a few starred methods on
+    -- non-protected frames, so ui:GetMousePosition() errored inside the
+    -- snippet, the click aborted before PostClick, and the wheel key did
+    -- nothing at all in the default cursor position mode (1.2.13 bug).
+    local anchor = CreateFrame("Frame", "AureliaSecureAnchor", UIParent, "SecureHandlerBaseTemplate")
+    anchor:SetAllPoints(UIParent)
+    anchor:EnableMouse(false)
+    if anchor.SetMouseClickEnabled then anchor:SetMouseClickEnabled(false) end
+    if anchor.SetMouseMotionEnabled then anchor:SetMouseMotionEnabled(false) end
+    anchor:Show()
+    self.secureAnchor = anchor
+
     local toggle = CreateFrame("Button", "AureliaSecureToggle", UIParent, "SecureHandlerClickTemplate")
     toggle:SetSize(1, 1)
     toggle:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
     toggle:SetAlpha(0)
-    toggle:EnableMouse(false)
+    toggle:EnableMouse(true)
+    if toggle.SetMouseClickEnabled then toggle:SetMouseClickEnabled(true) end
     toggle:RegisterForClicks("AnyDown", "AnyUp")
     self.secureToggle = toggle
 
     toggle:SetFrameRef("wheel", container)
     toggle:SetFrameRef("backdrop", backdrop)
-    toggle:SetFrameRef("ui", UIParent)
+    toggle:SetFrameRef("ui", anchor)
     toggle:SetAttribute("_onclick", SECURE_TOGGLE_SNIPPET)
     toggle:HookScript("PostClick", function(_, _, down)
         if Aurelia_Binding then Aurelia_Binding("WHEEL", down and "down" or "up") end
