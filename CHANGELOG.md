@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.2.15
+
+- **Fixed emotes in battlegrounds.** The secure slot buttons had no `SetFrameRef`, so setting up the overlay stopped with a Lua error; and in combat the overlay was placed in the screen corner instead of under the wheel.
+- The overlay now follows the same screen-edge clamp as the wheel, is refreshed when combat starts, and no longer stays behind after letting go or clicking in the middle.
+- Rebinding no longer re-enters itself.
+
+## 1.2.14
+
+- **Fixed the wheel key doing nothing (1.2.13 regression).** The secure toggle snippet read the mouse position from UIParent, a non-protected frame; restricted snippets may only call a few methods on those, so the snippet errored, the click aborted before the visible wheel could open, and the shortcut appeared dead in the default cursor position mode. The snippet now uses a protected full-screen secure anchor for mouse position and placement.
+
+## 1.2.13
+
+- **Emotes now fire mid-combat in battlegrounds and arenas.** A pre-armed secure overlay (the pattern OPie and Charades use) sits invisibly over the wheel icons: `SecureActionButtonTemplate` buttons created and configured out of combat with each slot's macro baked in, shown and hidden in combat only by a `SecureHandler` snippet on your own wheel key press. Clicking an icon runs its emote as your own macro, in combat and in restricted chat, one click per emote. Hold mode in a battleground keeps the wheel open on key release so you click the icon; click mode works the same as before.
+- **Pages cannot change during combat**, because secure macros are set before the fight and a page change mid-fight would leave icons and macros pointing at different pages.
+- Close the wheel in combat with the wheel key, an icon click, or right-click. Esc in combat can leave the invisible overlay armed until combat ends or you open the wheel again out of combat.
+
+## 1.2.12
+
+- **Emotes work in battlegrounds, arenas, and restricted chat (M+ / raid encounters).** Clicking an icon on the wheel runs the slot's slash command as a real player macro through Blizzard's `InsecureActionButtonTemplate`, with `useOnKeyDown = false` (so clicks are no longer swallowed on clients where `ActionButtonUseKeyDown` defaults to `1`) and `*type1`/`*macrotext1` (so clicking while holding Shift/Ctrl/Alt from a modified keybind also works).
+- **No combat taint or stuck wheel.** Using `InsecureActionButtonTemplate` instead of `SecureActionButtonTemplate` keeps the wheel itself unprotected, so opening, closing, moving, and hovering during combat never triggers `ADDON_ACTION_BLOCKED` or traps mouse clicks. Outside restricted zones, in-combat clicks fall back to the normal emote call.
+- **Hold-mode key release in restricted zones.** Letting go of the wheel key over an emote out of combat keeps the wheel open with that emote lit, and one click on its icon runs it. During combat in a restricted zone, the wheel closes cleanly with a short chat note instead of leaving a click-catcher up. Clicks beside the icon, `/aur do`, and the "Perform now" buttons no longer call the blocked API or print a false `-> Wave`.
+- **Automatic restriction detection.** Checks `C_ChatInfo.InChatMessagingLockdown()`, battleground/arena instance types, and learns from `ADDON_ACTION_BLOCKED` (including `UNKNOWN()` on 12.x) until the next loading screen.
+- **Move-wheel edit mode** disables slot macros so dragging or clicking an icon while repositioning the wheel cannot fire an emote.
+- Updated tests `t24` and `t25`.
+
 ## 1.2.11
 
 - **No more "the game doesn't allow this emote right now" after an emote that worked.** On some clients (Classic, Forever) the game's emote call answers "no" even though it has just done the emote, so Aurelia printed a refusal under every emote. That answer is no longer trusted: the emote is done once, nothing is printed, and when the game really refuses an emote it says so in chat itself.
