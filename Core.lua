@@ -894,7 +894,7 @@ function ns.RunCommandText(text)
     local ran, blocked = false, false
     local locked = ns.ChatLocked()
     for line in text:gmatch("[^\r\n]+") do
-        line = ns.Trim(line)
+        local line = ns.Trim(line)
         if line ~= "" then
             if line:sub(1, 1) == "/" then
                 if ns.RunSlash(line) then ran = true end

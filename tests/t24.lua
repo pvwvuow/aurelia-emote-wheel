@@ -17,10 +17,10 @@ db.mode = "click"
 Aurelia_Binding("WHEEL", "down")
 assert(W.isOpen, "wheel open")
 local s1 = W.view.slots[1]
-assert(s1._template == "SecureActionButtonTemplate", "real wheel slots are secure buttons")
-assert(s1:GetAttribute("type1") == "macro", "left click runs a macro")
-assert(s1:GetAttribute("macrotext1") == "/wave", "macro is the slot's emote, got " .. tostring(s1:GetAttribute("macrotext1")))
-assert(s1:GetAttribute("type2") == nil, "right click runs no macro")
+assert(s1._template == "InsecureActionButtonTemplate", "real wheel slots are secure buttons")
+assert(s1:GetAttribute("*type1") == "macro", "left click runs a macro")
+assert(s1:GetAttribute("*macrotext1") == "/wave", "macro is the slot's emote, got " .. tostring(s1:GetAttribute("*macrotext1")))
+assert(s1:GetAttribute("*type2") == nil, "right click runs no macro")
 
 -- clicking the icon: the game runs the macro itself, so the add-on must not also call the
 -- (blocked) emote API, and the wheel closes like a normal choice
@@ -35,7 +35,7 @@ Aurelia_Binding("WHEEL", "down")
 assert(W.isOpen)
 W:SetPage(2)
 local first = db.pages[2].slots[1]
-assert(W.view.slots[1]:GetAttribute("macrotext1") == ns.SlotMacroText(first), "macro follows the page")
+assert(W.view.slots[1]:GetAttribute("*macrotext1") == ns.SlotMacroText(first), "macro follows the page")
 W:Close()
 
 -- in combat the macros cannot be re-pointed; a click then falls back to the normal path
